@@ -8,6 +8,7 @@ import {
   type WordInfoStatusPair,
   type WordInfoStatusResponse,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
 
 const PAGE_SIZE = 50;
 
@@ -34,7 +35,7 @@ function versions(values: string[]): string {
 export default function WordInfoPage() {
   const [data, setData] = useState<WordInfoStatusResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pair, setPair] = useState("");
+  const { pair, setPair, error: pairsError } = useAdminPair();
   const [qDraft, setQDraft] = useState("");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"all" | "seeded" | "live">("all");
@@ -50,11 +51,6 @@ export default function WordInfoPage() {
       (fresh) => {
         if (cancelled) return;
         setData(fresh);
-        setPair(
-          fresh.pairs.find((candidate) => candidate.seeded_rows > 0)?.pair ??
-            fresh.pairs[0]?.pair ??
-            "",
-        );
       },
       (err: unknown) => {
         if (!cancelled) setLoadError(errorMessage(err));
@@ -64,6 +60,10 @@ export default function WordInfoPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (pairsError) setLoadError(pairsError);
+  }, [pairsError]);
 
   useEffect(() => {
     if (qDraft === q) return;

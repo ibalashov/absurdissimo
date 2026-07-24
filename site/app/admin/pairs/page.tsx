@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { languageFlag, languageName } from "@/lib/api";
 import {
   fetchPairOverview,
-  updateProdPairs,
+  updatePairStatuses,
   type PairOverviewRow,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
 
 type SortKey =
   | "default"
@@ -192,7 +193,7 @@ function valueFor(row: PairOverviewRow, key: SortKey): string | number {
     case "pair":
       return row.pair;
     case "status":
-      return row.status === "prod" ? 1 : 0;
+      return row.status === "prod" ? 2 : row.status === "dev" ? 1 : 0;
     case "corpus_words":
       return row.corpus.word_count;
     case "associations":
@@ -232,6 +233,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function PairsPage() {
+  const { activePair } = useAdminPair({ readUrl: false });
   const [rows, setRows] = useState<PairOverviewRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -334,32 +336,149 @@ export default function PairsPage() {
     });
   }
 
-  async function toggleStatus(row: PairOverviewRow) {
+  async function changeStatus(
+    row: PairOverviewRow,
+    nextStatus: PairOverviewRow["status"],
+  ) {
     if (!rows || savingPair) return;
-    const nextStatus = row.status === "prod" ? "dev" : "prod";
-    const prodPairs = rows
+    if (nextStatus === row.status) return;
+    const nextRows = rows
       .map((item) =>
         item.pair === row.pair ? { ...item, status: nextStatus } : item,
-      )
+      );
+    const prodPairs = nextRows
       .filter((item) => item.status === "prod")
+      .map((item) => item.pair);
+    const disabledPairs = nextRows
+      .filter((item) => item.status === "disabled")
       .map((item) => item.pair);
 
     setSavingPair(row.pair);
     setError(null);
     setNotice(null);
     try {
-      await updateProdPairs(prodPairs);
-      setRows((current) =>
-        current?.map((item) =>
-          item.pair === row.pair ? { ...item, status: nextStatus } : item,
-        ) ?? null,
-      );
+      await updatePairStatuses(prodPairs, disabledPairs);
+      setRows(nextRows);
       setNotice(`${row.pair} is now ${nextStatus}.`);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
       setSavingPair(null);
     }
+  }
+
+  function renderTable(tableRows: PairOverviewRow[]) {
+    return (
+      <div className="lab-table-scroll">
+        <table className="lab-table pairs-table">
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th
+                  key={column.key}
+                  scope="col"
+                  draggable
+                  title="Drag to re-arrange"
+                  onDragStart={(event) => {
+                    setDragKey(column.key);
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", column.key);
+                  }}
+                  onDragOver={(event) => {
+                    if (dragKey && dragKey !== column.key) {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      setDragOverKey(column.key);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragKey) moveColumn(dragKey, column.key);
+                    setDragKey(null);
+                    setDragOverKey(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragKey(null);
+                    setDragOverKey(null);
+                  }}
+                  className={[
+                    column.numeric ? "num" : "",
+                    "pairs-draggable",
+                    dragKey === column.key ? "dragging" : "",
+                    dragOverKey === column.key && dragKey !== column.key
+                      ? "drop-target"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  <button
+                    type="button"
+                    className={sort.key === column.key ? "active" : undefined}
+                    onClick={() => toggleSort(column.key)}
+                  >
+                    {column.label}
+                    {sort.key === column.key
+                      ? sort.direction === "desc"
+                        ? " ↓"
+                        : " ↑"
+                      : ""}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tableRows.map((row) => (
+              <tr
+                key={row.pair}
+                className={[
+                  row.status === "dev" ? "pairs-dev-row" : "",
+                  row.status === "disabled" ? "pairs-disabled-row" : "",
+                  row.pair === activePair ? "pairs-active-row" : "",
+                ].filter(Boolean).join(" ")}
+              >
+                {columns.map((column) => (
+                  <td
+                    key={column.key}
+                    className={column.numeric ? "num" : undefined}
+                  >
+                    {column.key === "status" ? (
+                      <span
+                        className="pairs-status-control"
+                        aria-label={`Status for ${row.pair}`}
+                      >
+                        {(["prod", "dev", "disabled"] as const).map((status) => (
+                          <button
+                            key={status}
+                            type="button"
+                            className={row.status === status ? "active" : ""}
+                            disabled={savingPair !== null}
+                            aria-pressed={row.status === status}
+                            onClick={() => void changeStatus(row, status)}
+                          >
+                            {status}
+                          </button>
+                        ))}
+                      </span>
+                    ) : column.key === "pair" ? (
+                      <span className="pairs-pair-cell">
+                        {column.render(row)}
+                        {row.pair === activePair && (
+                          <span className="pairs-active-badge">active</span>
+                        )}
+                      </span>
+                    ) : (
+                      column.render(row)
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   }
 
   return (
@@ -406,102 +525,15 @@ export default function PairsPage() {
         {error && <p className="admin-error">{error}</p>}
         {notice && <p className="pairs-notice">{notice}</p>}
 
-        {rows && (
-          <div className="lab-table-scroll">
-            <table className="lab-table pairs-table">
-              <thead>
-                <tr>
-                  {columns.map((column) => (
-                    <th
-                      key={column.key}
-                      scope="col"
-                      draggable
-                      title="Drag to re-arrange"
-                      onDragStart={(event) => {
-                        setDragKey(column.key);
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", column.key);
-                      }}
-                      onDragOver={(event) => {
-                        if (dragKey && dragKey !== column.key) {
-                          event.preventDefault();
-                          event.dataTransfer.dropEffect = "move";
-                          setDragOverKey(column.key);
-                        }
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        if (dragKey) moveColumn(dragKey, column.key);
-                        setDragKey(null);
-                        setDragOverKey(null);
-                      }}
-                      onDragEnd={() => {
-                        setDragKey(null);
-                        setDragOverKey(null);
-                      }}
-                      className={[
-                        column.numeric ? "num" : "",
-                        "pairs-draggable",
-                        dragKey === column.key ? "dragging" : "",
-                        dragOverKey === column.key &&
-                        dragKey !== column.key
-                          ? "drop-target"
-                          : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      <button
-                        type="button"
-                        className={
-                          sort.key === column.key ? "active" : undefined
-                        }
-                        onClick={() => toggleSort(column.key)}
-                      >
-                        {column.label}
-                        {sort.key === column.key
-                          ? sort.direction === "desc"
-                            ? " ↓"
-                            : " ↑"
-                          : ""}
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sortedRows.map((row) => (
-                  <tr
-                    key={row.pair}
-                    className={row.status === "dev" ? "pairs-dev-row" : undefined}
-                  >
-                    {columns.map((column) => (
-                      <td
-                        key={column.key}
-                        className={column.numeric ? "num" : undefined}
-                      >
-                        {column.key === "status" ? (
-                          <button
-                            type="button"
-                            className={`pairs-status ${row.status}`}
-                            disabled={savingPair !== null}
-                            aria-label={`Change ${row.pair} from ${row.status} to ${
-                              row.status === "prod" ? "dev" : "prod"
-                            }`}
-                            onClick={() => void toggleStatus(row)}
-                          >
-                            {savingPair === row.pair ? "Saving…" : row.status}
-                          </button>
-                        ) : (
-                          column.render(row)
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {rows && renderTable(sortedRows.filter((row) => row.status !== "disabled"))}
+        {rows && sortedRows.some((row) => row.status === "disabled") && (
+          <details className="pairs-disabled-group">
+            <summary>
+              Disabled pairs (
+              {sortedRows.filter((row) => row.status === "disabled").length})
+            </summary>
+            {renderTable(sortedRows.filter((row) => row.status === "disabled"))}
+          </details>
         )}
       </section>
     </>

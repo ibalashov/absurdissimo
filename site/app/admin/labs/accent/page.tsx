@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import MnemonicText from "@/components/MnemonicText";
-import { absurdityLabel, formatDate, languageFlag, languageName, type PairSummary } from "@/lib/api";
+import { absurdityLabel, formatDate, languageFlag, languageName } from "@/lib/api";
 import {
-  fetchAdminPairs,
   fetchLabConfigs,
   fetchLabPrompts,
   fetchLabRun,
@@ -20,6 +19,7 @@ import {
   type LabGeneration,
   type LabRun,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
 import { ABSURDITIES, DEFAULT_ABSURDITY, errorMessage, fmtMs, fmtUsd, judgeScores, PROD_PROMPT_REF } from "../util";
 
 const DEFAULT_SAMPLE_COUNT = 24;
@@ -55,8 +55,9 @@ function ResultCard({ arm, gen, running, picked, onPick }: {
 }
 
 export default function AccentLabPage() {
-  const [pairs, setPairs] = useState<PairSummary[] | null>(null);
-  const [pair, setPair] = useState("");
+  const { pairs, pair, setPair, error: pairsError } = useAdminPair({
+    sourceLanguage: "english",
+  });
   const [configs, setConfigs] = useState<LabConfig[] | null>(null);
   const [configKey, setConfigKey] = useState("");
   const [prodRef, setProdRef] = useState(PROD_PROMPT_REF);
@@ -83,12 +84,9 @@ export default function AccentLabPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchAdminPairs(), fetchLabConfigs(), fetchRuntimeSettings(), fetchLabPrompts()]).then(
-      ([allPairs, configData, settings, prompts]) => {
+    Promise.all([fetchLabConfigs(), fetchRuntimeSettings(), fetchLabPrompts()]).then(
+      ([configData, settings, prompts]) => {
         if (cancelled) return;
-        const englishPairs = allPairs.filter((item) => item.source_language === "english");
-        setPairs(englishPairs);
-        setPair(englishPairs[0]?.pair ?? "");
         setConfigs(configData.configs);
         setConfigKey(configData.configs.find((item) => item.model === settings.effective.model)?.key ?? configData.configs[0]?.key ?? "");
         setProdRef(prompts.prod.ref);
@@ -97,6 +95,10 @@ export default function AccentLabPage() {
     );
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (pairsError) setError(pairsError);
+  }, [pairsError]);
 
   // Refresh on mount and whenever the loaded run settles (a just-finished run
   // should appear in / update its history row).

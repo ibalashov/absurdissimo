@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { languageFlag, languageName, type PairSummary } from "@/lib/api";
+import { languageFlag, languageName } from "@/lib/api";
 import {
-  fetchAdminPairs,
   fetchKeywordSeedSets,
   fetchKeywordSeedStatus,
   fetchRuntimeSettings,
@@ -15,6 +14,7 @@ import {
   type KeywordSeedSet,
   type KeywordSeedStatus,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
 
 const PREVIEW_DEBOUNCE_MS = 400;
 const STATUS_POLL_MS = 2000;
@@ -48,8 +48,8 @@ function setLabel(set: KeywordSeedSet, index: number): string {
 }
 
 export default function KeywordsSeedPage() {
-  const [pairs, setPairs] = useState<PairSummary[]>([]);
-  const [pair, setPair] = useState("");
+  const { pairs: loadedPairs, pair, setPair, error: pairsError } = useAdminPair();
+  const pairs = loadedPairs ?? [];
   const [sets, setSets] = useState<KeywordSeedSet[]>([]);
   const [setsLoading, setSetsLoading] = useState(false);
   const [wordsText, setWordsText] = useState("");
@@ -73,11 +73,9 @@ export default function KeywordsSeedPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchAdminPairs(), fetchRuntimeSettings()]).then(
-      ([freshPairs, settings]) => {
+    fetchRuntimeSettings().then(
+      (settings) => {
         if (cancelled) return;
-        setPairs(freshPairs);
-        setPair(freshPairs[0]?.pair ?? "");
         setModelOptions(settings.model_options);
         setEffortOptions(settings.reasoning_effort_options);
         setModel(settings.effective.model);
@@ -91,6 +89,10 @@ export default function KeywordsSeedPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (pairsError) setPreviewError(pairsError);
+  }, [pairsError]);
 
   useEffect(() => {
     if (!pair) return;

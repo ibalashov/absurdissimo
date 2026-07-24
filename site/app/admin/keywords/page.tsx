@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { formatDateTime, languageFlag, languageName, type PairSummary } from "@/lib/api";
+import { formatDateTime, languageFlag, languageName } from "@/lib/api";
 import {
-  fetchAdminKeywords, fetchAdminPairs, proposeAdminKeywords,
+  fetchAdminKeywords, proposeAdminKeywords,
   setAdminKeywordRank, setAdminKeywordVerdict,
   type AdminKeyword, type KeywordSortKey, type KeywordStatus,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
 
 const PAGE_SIZE = 50;
 // Never bump this key: {visible, known} absorbs columns added later.
@@ -58,8 +59,8 @@ function checkRejected(value: AdminKeyword["check_verdict"]) {
 }
 
 export default function KeywordsPage() {
-  const [pairs, setPairs] = useState<PairSummary[]>([]);
-  const [pair, setPair] = useState("");
+  const { pairs: loadedPairs, pair, setPair, error: pairsError } = useAdminPair();
+  const pairs = loadedPairs ?? [];
   const [status, setStatus] = useState<KeywordStatus | "all">("candidate");
   const [qDraft, setQDraft] = useState("");
   const [q, setQ] = useState("");
@@ -78,13 +79,7 @@ export default function KeywordsPage() {
   const [dragOverKey, setDragOverKey] = useState<ColumnKey | null>(null);
 
   useEffect(() => setVisible(loadColumns()), []);
-  useEffect(() => {
-    let cancelled = false;
-    fetchAdminPairs().then((fresh) => {
-      if (!cancelled) { setPairs(fresh); setPair((current) => current || fresh[0]?.pair || ""); }
-    }, (err: unknown) => { if (!cancelled) setError(errorMessage(err)); });
-    return () => { cancelled = true; };
-  }, []);
+  useEffect(() => { if (pairsError) setError(pairsError); }, [pairsError]);
   useEffect(() => {
     if (qDraft === q) return;
     const timer = setTimeout(() => { setQ(qDraft.trim()); setPage(1); }, 300);
