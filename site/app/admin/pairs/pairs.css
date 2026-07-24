@@ -99,6 +99,31 @@
   background: color-mix(in srgb, var(--surface-2) 55%, transparent);
 }
 
+.pairs-disabled-row {
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+.pairs-active-row {
+  box-shadow: inset 3px 0 color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.pairs-pair-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.pairs-active-badge {
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0.12rem 0.4rem;
+  font: 700 0.6rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .pairs-pair {
   display: flex;
   align-items: baseline;
@@ -110,34 +135,49 @@
   font-size: 0.72rem;
 }
 
-.pairs-status {
-  min-width: 4.8rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 0.2rem 0.55rem;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  font-weight: 700;
+.pairs-status-control {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.pairs-status-control button {
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  padding: 0.25rem 0.42rem;
+  font: 700 0.6rem var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
   cursor: pointer;
 }
 
-.pairs-status.prod {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+.pairs-status-control button:last-child {
+  border-right: 0;
+}
+
+.pairs-status-control button.active {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
-.pairs-status.dev {
-  border-color: var(--border);
-  background: var(--surface-2);
+.pairs-status-control button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.pairs-disabled-group {
+  margin-top: 1rem;
   color: var(--muted);
 }
 
-.pairs-status:disabled {
-  cursor: wait;
-  opacity: 0.65;
+.pairs-disabled-group > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 650;
+  padding: 0.55rem 0;
 }
 
 .pairs-notice {

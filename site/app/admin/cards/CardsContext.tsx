@@ -15,12 +15,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { type PairSummary } from "@/lib/api";
 import {
-  fetchAdminPairs,
   fetchCardStats,
   type InventoryFilters,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
+import { type PairSummary } from "@/lib/api";
 
 // UI filter state: all strings so inputs bind directly; "" means unset.
 export interface CardsFilterState {
@@ -90,7 +90,7 @@ export function useCards(): CardsContextValue {
 }
 
 export function CardsProvider({ children }: { children: ReactNode }) {
-  const [pairs, setPairs] = useState<PairSummary[] | null>(null);
+  const { pairs, pair, setPair } = useAdminPair();
   const [filters, setFiltersState] = useState<CardsFilterState>(EMPTY_FILTERS);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [promptVersionOptions, setPromptVersionOptions] = useState<string[]>(
@@ -99,18 +99,6 @@ export function CardsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    // /admin/pairs, not /public/pairs (VocabCards #540): the public list only
-    // carries pairs with active cards, so the filter dropdown lost its pairs
-    // on an empty corpus. Best-effort here — the pair filter is optional
-    // ("all pairs" default), so a failure just leaves the dropdown bare.
-    void fetchAdminPairs().then(
-      (ps) => {
-        if (!cancelled) setPairs(ps);
-      },
-      () => {
-        if (!cancelled) setPairs([]);
-      },
-    );
     // Dropdown options = the distinct values actually present in the corpus,
     // via the unfiltered stats rollups (biggest group first). Best-effort:
     // a failure just leaves the dropdowns with only "any".
@@ -135,9 +123,14 @@ export function CardsProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (pair) setFiltersState((current) => ({ ...current, pair }));
+  }, [pair]);
+
   const setFilters = useCallback((patch: Partial<CardsFilterState>) => {
+    if (patch.pair) setPair(patch.pair);
     setFiltersState((prev) => ({ ...prev, ...patch }));
-  }, []);
+  }, [setPair]);
 
   const clearFilters = useCallback(() => setFiltersState(EMPTY_FILTERS), []);
 

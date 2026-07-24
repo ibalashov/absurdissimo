@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import MnemonicText from "@/components/MnemonicText";
-import { absurdityLabel, formatDate, languageFlag, languageName, type PairSummary } from "@/lib/api";
+import { absurdityLabel, formatDate, languageFlag, languageName } from "@/lib/api";
 import {
-  fetchAdminPairs,
   fetchLabConfigs,
   fetchLabPrompts,
   fetchLabRun,
@@ -17,6 +16,7 @@ import {
   type LabPromptsResponse,
   type LabRun,
 } from "@/lib/admin";
+import { useAdminPair } from "@/lib/useAdminPair";
 import { ABSURDITIES, DEFAULT_ABSURDITY, errorMessage, fmtMs, fmtUsd, judgeScores, PROD_PROMPT_REF } from "../util";
 
 const KEYWORD_PROMPT = "builtin:two-step-keywords-v1";
@@ -86,8 +86,7 @@ function PromptBody({ promptRef, prompts }: { promptRef: string; prompts: LabPro
 }
 
 export default function TwoStepLabPage() {
-  const [pairs, setPairs] = useState<PairSummary[] | null>(null);
-  const [pair, setPair] = useState("");
+  const { pairs, pair, setPair, error: pairsError } = useAdminPair();
   const [configs, setConfigs] = useState<LabConfig[] | null>(null);
   const [configA, setConfigA] = useState("");
   const [configB, setConfigB] = useState("");
@@ -115,13 +114,17 @@ export default function TwoStepLabPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchAdminPairs(), fetchLabConfigs(), fetchRuntimeSettings(), fetchLabPrompts()]).then(([allPairs, configData, settings, promptData]) => {
+    Promise.all([fetchLabConfigs(), fetchRuntimeSettings(), fetchLabPrompts()]).then(([configData, settings, promptData]) => {
       if (cancelled) return;
       const initial = configData.configs.find((item) => item.model === settings.effective.model)?.key ?? configData.configs[0]?.key ?? "";
-      setPairs(allPairs); setPair(allPairs[0]?.pair ?? ""); setConfigs(configData.configs); setConfigA(initial); setConfigB(initial); setPrompts(promptData); setPromptA(promptData.prod.ref);
+      setConfigs(configData.configs); setConfigA(initial); setConfigB(initial); setPrompts(promptData); setPromptA(promptData.prod.ref);
     }, (reason: unknown) => { if (!cancelled) setError(errorMessage(reason)); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (pairsError) setError(pairsError);
+  }, [pairsError]);
 
   const runStatus = run?.status;
   useEffect(() => { if (runStatus !== "running") void refreshHistory(); }, [runStatus]);

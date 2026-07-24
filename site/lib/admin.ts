@@ -130,15 +130,24 @@ export function checkIsAdmin(): Promise<boolean> {
   return adminProbe.result;
 }
 
-// Every supported pack pair, corpus content or not (VocabCards #540).
+// Every enabled pack pair, corpus content or not (VocabCards #540).
 // /public/pairs only lists pairs that have active cards, so admin pair
 // pickers built on it went empty — indistinguishable from an outage — on an
 // empty corpus. Same entry shape as /public/pairs (counts fixed at 0, which
-// no admin page reads). Unlike fetchPairsLive this throws on failure, so
-// callers can tell "server unreachable" from "no pairs configured".
-export async function fetchAdminPairs(): Promise<PairSummary[]> {
-  const data = await adminFetch<{ pairs: PairSummary[] }>("/admin/pairs");
-  return data?.pairs ?? [];
+// no admin page reads). Disabled pairs are intentionally excluded. Unlike
+// fetchPairsLive this throws on failure, so callers can tell "server
+// unreachable" from "no pairs configured".
+export interface AdminPairsResponse {
+  pairs: PairSummary[];
+  active_pair: string | null;
+}
+
+export async function fetchAdminPairs(): Promise<AdminPairsResponse> {
+  const data = await adminFetch<AdminPairsResponse>("/admin/pairs");
+  return {
+    pairs: data?.pairs ?? [],
+    active_pair: data?.active_pair ?? null,
+  };
 }
 
 // Cross-pair operational overview (#631). Counts are kept nullable where the
@@ -147,7 +156,7 @@ export interface PairOverviewRow {
   pair: string;
   source_language: string;
   target_language: string;
-  status: "prod" | "dev";
+  status: "prod" | "dev" | "disabled";
   corpus: {
     word_count: number;
     association_count: number;
@@ -180,10 +189,23 @@ export function fetchPairOverview(): Promise<PairOverviewResponse> {
   return adminFetch<PairOverviewResponse>("/admin/pairs/overview");
 }
 
-export function updateProdPairs(pairs: string[]): Promise<unknown> {
+export function updatePairStatuses(
+  prodPairs: string[],
+  disabledPairs: string[],
+): Promise<unknown> {
   return adminFetch("/admin/settings", {
     method: "PUT",
-    json: { prod_pairs: pairs.join(",") },
+    json: {
+      prod_pairs: prodPairs.join(","),
+      disabled_pairs: disabledPairs.join(","),
+    },
+  });
+}
+
+export function updateAdminActivePair(pair: string | null): Promise<unknown> {
+  return adminFetch("/admin/settings", {
+    method: "PUT",
+    json: { admin_active_pair: pair },
   });
 }
 
