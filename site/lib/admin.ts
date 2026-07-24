@@ -141,6 +141,52 @@ export async function fetchAdminPairs(): Promise<PairSummary[]> {
   return data?.pairs ?? [];
 }
 
+// Cross-pair operational overview (#631). Counts are kept nullable where the
+// backend distinguishes "not shipped/not measured" from a real zero.
+export interface PairOverviewRow {
+  pair: string;
+  source_language: string;
+  target_language: string;
+  status: "prod" | "dev";
+  corpus: {
+    word_count: number;
+    association_count: number;
+  };
+  word_info: {
+    prompt_versions: string[];
+    entry_count: number;
+  };
+  keywords: {
+    verified_word_count: number;
+  };
+  starter_pack: {
+    card_count: number;
+  };
+  dict_pack: {
+    shipped: boolean | null;
+    entry_count: number | null;
+  };
+  usage: {
+    cards_served_7d: number;
+    cards_served_30d: number;
+  };
+}
+
+export interface PairOverviewResponse {
+  pairs: PairOverviewRow[];
+}
+
+export function fetchPairOverview(): Promise<PairOverviewResponse> {
+  return adminFetch<PairOverviewResponse>("/admin/pairs/overview");
+}
+
+export function updateProdPairs(pairs: string[]): Promise<unknown> {
+  return adminFetch("/admin/settings", {
+    method: "PUT",
+    json: { prod_pairs: pairs.join(",") },
+  });
+}
+
 // Keyword review store (VocabCards #601). These shapes deliberately mirror
 // the server contract pinned in VocabCards #600; the server may land after
 // this client, so callers surface normal AdminApiError states while absent.

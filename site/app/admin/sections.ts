@@ -17,6 +17,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       "Inspect every generated card: table, gallery, by-word, and stats views.",
   },
   {
+    title: "Pairs",
+    href: "/admin/pairs",
+    description:
+      "Compare pair readiness, content coverage, pack status, and recent usage.",
+  },
+  {
     title: "Starter packs",
     href: "/admin/starter-packs",
     description:
