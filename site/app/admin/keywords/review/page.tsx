@@ -21,6 +21,7 @@ const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyD: "reject", Digit3: "reject", Numpad3: "reject",
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
+const UNDO_CODES = new Set(["KeyZ", "ArrowLeft"]);
 const REFILL_BELOW = 20;
 const BATCH = 100;
 
@@ -105,7 +106,7 @@ export default function KeywordReviewPage() {
       if (verdict) {
         event.preventDefault();
         judge(verdict);
-      } else if (event.code === "KeyZ") {
+      } else if (UNDO_CODES.has(event.code)) {
         event.preventDefault();
         undo();
       }
@@ -160,7 +161,7 @@ export default function KeywordReviewPage() {
       <span><kbd>A</kbd> <kbd>⏎</kbd> <kbd>↑</kbd> approve</span>
       <span><kbd>S</kbd> <kbd>␣</kbd> <kbd>→</kbd> don&rsquo;t know</span>
       <span><kbd>D</kbd> <kbd>⌫</kbd> <kbd>↓</kbd> reject</span>
-      <span><kbd>Z</kbd> undo</span>
+      <span><kbd>Z</kbd> <kbd>←</kbd> undo</span>
       <span className="review-hints-alt">(or 1 / 2 / 3 — physical keys, any layout)</span>
     </div>
   </section>;
