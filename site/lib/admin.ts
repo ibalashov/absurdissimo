@@ -306,6 +306,9 @@ export interface KeywordSeedRequest {
   words: string[];
   model: string;
   reasoning_effort: string | null;
+  // null tells the server to follow its runtime keyword_oversample setting
+  // (VocabCards #642); a number overrides it for this run only.
+  oversample: number | null;
 }
 
 export interface KeywordSeedPreview {
@@ -346,7 +349,7 @@ export function previewKeywordSeed(
 }
 
 export function startKeywordSeed(
-  values: KeywordSeedRequest & { oversample?: number },
+  values: KeywordSeedRequest,
 ): Promise<KeywordSeedStatus> {
   return adminFetch("/admin/keywords/seed", {
     method: "POST",
