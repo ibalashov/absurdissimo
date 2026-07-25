@@ -57,6 +57,12 @@ export default function KeywordsSeedPage() {
   const [effortOptions, setEffortOptions] = useState<string[]>([]);
   const [model, setModel] = useState("");
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(null);
+  // null = follow the runtime keyword_oversample setting; inheritedOversample
+  // is that setting's current value, shown so the default isn't a mystery.
+  const [oversample, setOversample] = useState<number | null>(null);
+  const [inheritedOversample, setInheritedOversample] = useState<number | null>(
+    null,
+  );
   const [preview, setPreview] = useState<KeywordSeedPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -67,8 +73,14 @@ export default function KeywordsSeedPage() {
 
   const words = useMemo(() => parseWords(wordsText), [wordsText]);
   const request = useMemo(
-    () => ({ pair, words, model, reasoning_effort: reasoningEffort }),
-    [pair, words, model, reasoningEffort],
+    () => ({
+      pair,
+      words,
+      model,
+      reasoning_effort: reasoningEffort,
+      oversample,
+    }),
+    [pair, words, model, reasoningEffort, oversample],
   );
 
   useEffect(() => {
@@ -78,8 +90,18 @@ export default function KeywordsSeedPage() {
         if (cancelled) return;
         setModelOptions(settings.model_options);
         setEffortOptions(settings.reasoning_effort_options);
-        setModel(settings.effective.model);
-        setReasoningEffort(settings.effective.reasoning_effort);
+        // Prefill from the *keyword span's* pins, falling back to General.
+        // effective.keyword_* are the raw span overrides, where null means
+        // "inherit the global" — reading effective.model/.reasoning_effort
+        // directly proposed General's values even when the keyword span was
+        // pinned elsewhere, so a seed run would generate at a different effort
+        // than serving does (VocabCards #643).
+        setModel(settings.effective.keyword_model ?? settings.effective.model);
+        setReasoningEffort(
+          settings.effective.keyword_reasoning_effort ??
+            settings.effective.reasoning_effort,
+        );
+        setInheritedOversample(settings.effective.keyword_oversample);
       },
       (error: unknown) => {
         if (!cancelled) setPreviewError(errorMessage(error));
@@ -303,7 +325,37 @@ export default function KeywordsSeedPage() {
               ))}
             </select>
           </label>
+          <label>
+            <span className="keywords-seed-label">Oversample</span>
+            <input
+              className="admin-input"
+              type="number"
+              min={1}
+              max={25}
+              value={oversample ?? ""}
+              placeholder={
+                inheritedOversample == null
+                  ? "Follow setting"
+                  : `Follow setting (${inheritedOversample})`
+              }
+              onChange={(event) => {
+                const raw = event.target.value.trim();
+                setOversample(
+                  raw
+                    ? Math.max(1, Math.min(25, Number(raw) || 1))
+                    : null,
+                );
+              }}
+            />
+          </label>
         </div>
+        <p className="admin-pane-hint">
+          Oversample is how many candidates each word asks the model for — the
+          main driver of a run&rsquo;s cost and duration. Leave it blank to
+          follow Settings → Keyword oversample
+          {inheritedOversample == null ? "" : ` (${inheritedOversample})`}; a
+          value here applies to this run only.
+        </p>
 
         <div className="keywords-seed-preview" aria-live="polite">
           <div>
