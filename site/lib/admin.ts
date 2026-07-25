@@ -259,6 +259,36 @@ export function fetchAdminKeywords(values: {
   return adminFetch<AdminKeywordsPage>(`/admin/keywords?${params.toString()}`);
 }
 
+export interface ReviewQueueItem {
+  id: number;
+  word: string;
+  keyword: string;
+  rank: number | null;
+  transcription: string | null;
+  definition: string | null;
+  emoji: string | null;
+}
+
+export type ReviewVerdict = "approve" | "unsure" | "reject";
+
+export function fetchKeywordReviewQueue(
+  pair: string,
+  limit = 100,
+): Promise<{ items: ReviewQueueItem[]; remaining: number }> {
+  const params = new URLSearchParams({ pair, limit: String(limit) });
+  return adminFetch(`/admin/keywords/review-queue?${params.toString()}`);
+}
+
+export function postKeywordReview(
+  id: number,
+  verdict: ReviewVerdict,
+): Promise<{ id: number; status: KeywordStatus; reviewed_verdict: string }> {
+  return adminFetch(`/admin/keywords/${id}/review`, {
+    method: "POST",
+    json: { verdict },
+  });
+}
+
 export function setAdminKeywordVerdict(
   id: number,
   status: "verified" | "rejected",

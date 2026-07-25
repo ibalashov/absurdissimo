@@ -35,6 +35,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       "Review, rank, reject, and propose candidates in the keyword store.",
   },
   {
+    title: "Keyword review",
+    href: "/admin/keywords/review",
+    description:
+      "Fast keyboard triage of keyword candidates: approve, don't know, reject.",
+  },
+  {
     title: "Keywords seed",
     href: "/admin/keywords-seed",
     description:
