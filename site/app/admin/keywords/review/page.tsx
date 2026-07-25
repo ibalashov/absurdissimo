@@ -15,8 +15,11 @@ import "./review.css";
 
 const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyA: "approve", Digit1: "approve", Numpad1: "approve",
+  Enter: "approve", NumpadEnter: "approve", ArrowUp: "approve",
   KeyS: "unsure", Digit2: "unsure", Numpad2: "unsure",
+  Space: "unsure", ArrowRight: "unsure",
   KeyD: "reject", Digit3: "reject", Numpad3: "reject",
+  Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
 const REFILL_BELOW = 20;
 const BATCH = 100;
@@ -154,9 +157,9 @@ export default function KeywordReviewPage() {
       </div>
     </div>}
     <div className="review-hints admin-muted">
-      <span><kbd>A</kbd> approve</span>
-      <span><kbd>S</kbd> don&rsquo;t know</span>
-      <span><kbd>D</kbd> reject</span>
+      <span><kbd>A</kbd> <kbd>⏎</kbd> <kbd>↑</kbd> approve</span>
+      <span><kbd>S</kbd> <kbd>␣</kbd> <kbd>→</kbd> don&rsquo;t know</span>
+      <span><kbd>D</kbd> <kbd>⌫</kbd> <kbd>↓</kbd> reject</span>
       <span><kbd>Z</kbd> undo</span>
       <span className="review-hints-alt">(or 1 / 2 / 3 — physical keys, any layout)</span>
     </div>
