@@ -223,6 +223,7 @@ export interface AdminKeyword {
   origin: string;
   model: string | null;
   effort: string | null;
+  accent?: string | null;
   created_at: string;
   rank: number | null;
   used_in_cards: number;
@@ -265,6 +266,10 @@ export interface ReviewQueueItem {
   keyword: string;
   rank: number | null;
   transcription: string | null;
+  // British IPA when stored (VocabCards#686); null on older server payloads.
+  transcription_uk?: string | null;
+  // Which pronunciation the LLM anchored this candidate on: us | uk | same.
+  accent?: string | null;
   definition: string | null;
   emoji: string | null;
 }

@@ -150,9 +150,23 @@ export default function KeywordReviewPage() {
         <span className="review-emoji">{current.emoji ?? ""}</span>
         <span className="review-headword">{current.word}</span>
         {current.transcription && <span className="review-ipa">/{current.transcription}/</span>}
+        {current.transcription_uk &&
+          current.transcription_uk !== current.transcription && (
+            <span className="review-ipa">· 🇬🇧 /{current.transcription_uk}/</span>
+          )}
       </div>
       {current.definition && <div className="review-meaning">{current.definition}</div>}
-      <div className="review-keyword" lang="ru">{current.keyword}</div>
+      <div className="review-keyword" lang="ru">
+        {current.keyword}
+        {(current.accent === "us" || current.accent === "uk") && (
+          <span
+            className="review-accent-badge"
+            title={`anchored on the ${current.accent === "us" ? "American" : "British"} pronunciation`}
+          >
+            {current.accent === "us" ? "🇺🇸" : "🇬🇧"}
+          </span>
+        )}
+      </div>
       <div className="review-rank admin-muted">
         serve rank {current.rank ?? "—"}
       </div>
