@@ -887,6 +887,8 @@ export interface WordInfoRow {
   word: string;
   gender: string | null;
   transcription: string;
+  // British IPA (VocabCards#680); null for accent-invariant and LLM-only rows.
+  transcription_uk: string | null;
   display_transcription: string;
   definition: string;
   emoji: string;
