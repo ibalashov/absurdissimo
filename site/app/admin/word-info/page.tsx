@@ -234,7 +234,8 @@ export default function WordInfoPage() {
                 <thead>
                   <tr>
                     <th scope="col">Word</th>
-                    <th scope="col">Transcription (IPA)</th>
+                    <th scope="col">Transcription (IPA, US)</th>
+                    <th scope="col">UK</th>
                     <th scope="col">Display transcription</th>
                     <th scope="col">Gender</th>
                     <th scope="col">Emoji</th>
@@ -249,6 +250,12 @@ export default function WordInfoPage() {
                     <tr key={`${row.word}-${row.created_at}-${index}`}>
                       <td>{row.word}</td>
                       <td>{row.transcription || "—"}</td>
+                      <td>
+                        {row.transcription_uk &&
+                        row.transcription_uk !== row.transcription
+                          ? row.transcription_uk
+                          : "—"}
+                      </td>
                       <td>{row.display_transcription || "—"}</td>
                       <td>{row.gender ?? "—"}</td>
                       <td>{row.emoji || "—"}</td>
