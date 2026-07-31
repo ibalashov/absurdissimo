@@ -320,6 +320,18 @@ export function postKeywordReview(
   });
 }
 
+// A keyword typed by the admin rather than generated (VocabCards #732): stored
+// verified at rank 0 with `origin: "human"`, so it serves ahead of every
+// generated candidate. `created` is false when the keyword already existed —
+// including one the LLM had proposed, which is promoted in place.
+export function addManualKeyword(values: {
+  pair: string;
+  word: string;
+  keyword: string;
+}): Promise<AdminKeyword & { created: boolean }> {
+  return adminFetch("/admin/keywords/manual", { method: "POST", json: values });
+}
+
 // ---- Scene (card) review queue (VocabCards #706/#707) ----------------------
 // Same verdict vocabulary as keywords, plus a reason tag: required on reject,
 // optional on "don't know", forbidden on approve (the server enforces all
