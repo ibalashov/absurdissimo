@@ -294,6 +294,77 @@ export function postKeywordReview(
   });
 }
 
+// ---- Scene (card) review queue (VocabCards #706/#707) ----------------------
+// Same verdict vocabulary as keywords, plus a reason tag: required on reject,
+// optional on "don't know", forbidden on approve (the server enforces all
+// three, so the UI must not send a reason with an approve).
+
+export interface CardReviewQueueItem {
+  id: number;
+  source_language: string;
+  target_language: string;
+  word: string;
+  keyword: string | null;
+  mnemonic: string;
+  explanation: string | null;
+  prompt_version: string | null;
+  model: string | null;
+  image_id: string | null;
+  // Relative server path; absolutize with adminImageUrl().
+  image_url: string | null;
+  created_at: string;
+}
+
+export const CARD_REVIEW_REASONS = [
+  "weak-link",
+  "not-absurd",
+  "keyword-mismatch",
+  "grammar",
+  "other",
+] as const;
+
+export type CardReviewReason = (typeof CARD_REVIEW_REASONS)[number];
+
+export interface CardReviewQueuePage {
+  items: CardReviewQueueItem[];
+  remaining: number;
+  page: number;
+  page_size: number;
+}
+
+export function fetchCardReviewQueue(
+  pair: string,
+  page = 1,
+  pageSize = 50,
+): Promise<CardReviewQueuePage> {
+  const params = new URLSearchParams({
+    pair,
+    page: String(page),
+    page_size: String(pageSize),
+  });
+  return adminFetch(`/admin/cards/review-queue?${params.toString()}`);
+}
+
+export interface CardReviewResult {
+  id: number;
+  word: string;
+  reviewed_verdict: ReviewVerdict;
+  reviewed_at: string;
+  review_reason: CardReviewReason | null;
+  hidden: boolean;
+}
+
+export function postCardReview(
+  id: number,
+  verdict: ReviewVerdict,
+  reason?: CardReviewReason | null,
+): Promise<CardReviewResult> {
+  return adminFetch(`/admin/cards/${id}/review`, {
+    method: "POST",
+    json: reason ? { verdict, reason } : { verdict },
+  });
+}
+
 export function setAdminKeywordVerdict(
   id: number,
   status: "verified" | "rejected",
@@ -1245,6 +1316,20 @@ export interface FlywheelKeywords {
   throughput: FlywheelDay[];
 }
 
+// Scene verdicts (VocabCards #706): same shape as the keyword section, except
+// cards group by the scene `prompt_version` rather than a keyword prompt_ref.
+export interface FlywheelCardPromptGroup extends FlywheelVerdictStats {
+  prompt_version: string | null;
+  model: string | null;
+}
+
+export interface FlywheelCards {
+  by_prompt: FlywheelCardPromptGroup[];
+  totals: FlywheelVerdictStats;
+  queue_depth: number;
+  throughput: FlywheelDay[];
+}
+
 export type FlywheelTickStatus = "ok" | "paused" | "locked" | "error";
 
 // Heartbeat written by the local tick runner (VocabCards #716). The whole
@@ -1267,8 +1352,8 @@ export interface FlywheelTick {
 export interface FlywheelScoreboard {
   pair: string;
   keywords: FlywheelKeywords;
-  // Scene verdicts land with #706; the server declares the key as null today.
-  cards: unknown | null;
+  // Live since #706 — same shape as `keywords`, keyed on prompt_version.
+  cards: FlywheelCards | null;
   tick?: FlywheelTick | null;
 }
 

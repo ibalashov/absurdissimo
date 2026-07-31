@@ -11,6 +11,7 @@ import {
 } from "@/lib/admin";
 import { languageFlag, languageName } from "@/lib/api";
 import { useAdminPair } from "@/lib/useAdminPair";
+import ReviewTabs from "../../ReviewTabs";
 import "./review.css";
 
 const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
@@ -121,6 +122,7 @@ export default function KeywordReviewPage() {
     <p className="admin-muted">One candidate at a time — keyboard only. Verdicts
       save instantly; <strong>don&rsquo;t know</strong> leaves the keyword serving
       as a candidate but takes it off the queue.</p>
+    <ReviewTabs pair={pair} />
     <div className="admin-toolbar">
       <select className="admin-input" aria-label="Language pair" value={pair}
         onChange={(e) => setPair(e.target.value)}>

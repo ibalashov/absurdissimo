@@ -41,6 +41,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       "Fast keyboard triage of keyword candidates: approve, don't know, reject.",
   },
   {
+    title: "Scene review",
+    href: "/admin/scenes/review",
+    description:
+      "Fast keyboard triage of generated cards: approve, don't know, reject with a reason tag.",
+  },
+  {
     title: "Keywords seed",
     href: "/admin/keywords-seed",
     description:
