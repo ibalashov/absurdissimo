@@ -5,9 +5,10 @@ import { formatDateTime, languageFlag, languageName } from "@/lib/api";
 import {
   fetchAdminKeywords, proposeAdminKeywords,
   setAdminKeywordRank, setAdminKeywordVerdict,
-  type AdminKeyword, type KeywordSortKey, type KeywordStatus,
+  type AdminKeyword, type AdminKeywordsPage, type KeywordSortKey, type KeywordStatus,
 } from "@/lib/admin";
 import { useAdminPair } from "@/lib/useAdminPair";
+import KeywordTabs from "./KeywordTabs";
 
 const PAGE_SIZE = 50;
 // Never bump this key: {visible, known} absorbs columns added later.
@@ -68,7 +69,9 @@ export default function KeywordsPage() {
   const [dir, setDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ items: AdminKeyword[]; total: number } | null>(null);
-  const [counts, setCounts] = useState<Record<KeywordStatus, number> | null>(null);
+  // Rows and the distinct keywords they cover, per status.
+  const [counts, setCounts] =
+    useState<Record<KeywordStatus, { total: number; distinct: number }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -79,6 +82,12 @@ export default function KeywordsPage() {
   const [dragOverKey, setDragOverKey] = useState<ColumnKey | null>(null);
 
   useEffect(() => setVisible(loadColumns()), []);
+  // Deep link from the by-word view: /admin/keywords?q=<word> lands filtered.
+  // Read from the URL the way useAdminPair reads ?pair=, on mount only.
+  useEffect(() => {
+    const initial = new URLSearchParams(window.location.search).get("q");
+    if (initial) { setQDraft(initial); setQ(initial); }
+  }, []);
   useEffect(() => { if (pairsError) setError(pairsError); }, [pairsError]);
   useEffect(() => {
     if (qDraft === q) return;
@@ -93,7 +102,10 @@ export default function KeywordsPage() {
         (["candidate", "verified", "rejected"] as const).map((kind) =>
           fetchAdminKeywords({ pair, status: kind, page: 1, page_size: 1 })),
       );
-      setCounts({ candidate: candidate.total, verified: verified.total, rejected: rejected.total });
+      const count = ({ total, distinct }: AdminKeywordsPage) => ({ total, distinct });
+      setCounts({
+        candidate: count(candidate), verified: count(verified), rejected: count(rejected),
+      });
     } catch { setCounts(null); }
   }, [pair]);
   const refresh = useCallback(async () => {
@@ -213,6 +225,7 @@ export default function KeywordsPage() {
   return <>
     <h1>Keywords</h1>
     <p className="admin-intro">Manual verification and serve-order ranking for the keyword store.</p>
+    <KeywordTabs />
     <div className="keywords-toolbar">
       <select className="admin-input" aria-label="Language pair" value={pair} onChange={(e) => { setPair(e.target.value); setPage(1); }}>
         {!pairs.length && <option value="">loading pairs…</option>}
@@ -227,7 +240,8 @@ export default function KeywordsPage() {
       </div></details>
     </div>
     <div className="keywords-counts" aria-label="Keyword counts">{(["candidate", "verified", "rejected"] as const).map((kind) =>
-      <span className={`word-info-status ${kind}`} key={kind}>{kind} {counts ? counts[kind].toLocaleString("en-US") : "—"}</span>)}</div>
+      <span className={`word-info-status ${kind}`} key={kind} title={`${kind} rows, and the distinct keywords they cover`}>{kind} {counts ? counts[kind].total.toLocaleString("en-US") : "—"}
+        <span className="keywords-distinct">{counts ? `${counts[kind].distinct.toLocaleString("en-US")} distinct` : "—"}</span></span>)}</div>
     <form className="keywords-propose" onSubmit={propose}><input className="admin-input" placeholder="propose for word…" aria-label="Propose for word" value={proposeWord} onChange={(e) => setProposeWord(e.target.value)} /><button className="admin-btn primary" disabled={!pair || !proposeWord.trim() || proposing}>{proposing ? "Proposing…" : "Propose"}</button></form>
     <div className="keywords-bulk"><span className="admin-muted">{selected.size} selected</span><button className="admin-btn" disabled={!selected.size} onClick={() => void applyVerdict(selectedIds, "verified")}>Verify selected</button><button className="admin-btn danger" disabled={!selected.size} onClick={() => void applyVerdict(selectedIds, "rejected")}>Reject selected</button></div>
     {error && <p className="admin-error">{error}</p>}

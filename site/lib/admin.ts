@@ -239,6 +239,9 @@ export type KeywordSortKey =
 export interface AdminKeywordsPage {
   items: AdminKeyword[];
   total: number;
+  // Rows are (word, keyword) pairs; `distinct` is how many distinct normalized
+  // keywords those rows cover — the same keyword recurs across words.
+  distinct: number;
   page?: number;
   page_size?: number;
 }
@@ -259,6 +262,28 @@ export function fetchAdminKeywords(values: {
   if (values.sort) params.set("sort", values.sort);
   if (values.dir) params.set("dir", values.dir);
   return adminFetch<AdminKeywordsPage>(`/admin/keywords?${params.toString()}`);
+}
+
+// One row of the by-word rollup: how many keywords the word carries in each
+// status, and `status` — what it currently serves (a verified keyword wins, an
+// unchecked candidate still serves, otherwise nothing is left).
+export interface AdminKeywordWord {
+  word: string;
+  status: KeywordStatus;
+  total: number;
+  verified: number;
+  candidate: number;
+  rejected: number;
+  usable: number;
+  unreviewed: number;
+  used_in_cards: number;
+  last_created: string;
+}
+
+export function fetchAdminKeywordWords(pair: string, q = ""): Promise<{ items: AdminKeywordWord[] }> {
+  const params = new URLSearchParams({ pair });
+  if (q) params.set("q", q);
+  return adminFetch<{ items: AdminKeywordWord[] }>(`/admin/keywords/words?${params.toString()}`);
 }
 
 export interface ReviewQueueItem {
