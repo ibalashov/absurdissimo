@@ -819,6 +819,9 @@ export interface RuntimeSettings {
   // the one-shot fallback immediately while keyword proposals run in the
   // background; false keeps both association calls inline.
   fast_path_on_miss: boolean;
+  // Per-device hourly card quota (VocabCards #711) — a concrete default like
+  // the prompt fields, so setting it back to the default clears the override.
+  hourly_card_limit: number;
   // Per-span overrides (VocabCards #615). null = inherit the global
   // model/effort/temperature above — the raw override is returned, never the
   // resolved value, so the UI can render "inherits <global>". Cleared by
