@@ -1,0 +1,629 @@
+"use client";
+
+// Incubator dashboard (VocabCards #717, epic #702): the "is the quality
+// flywheel alive?" view. Everything on the page is one read of
+// GET /admin/flywheel/scoreboard — tick heartbeat, review-queue health,
+// verdict throughput, and prompt_ref x model performance.
+//
+// Display-only by design: pause/resume is deliberately NOT a web control.
+// The kill switch is a local marker on the Mac (`make flywheel-pause`); this
+// page only *shows* the paused state the heartbeat reports.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  fetchFlywheelScoreboard,
+  type FlywheelDay,
+  type FlywheelPromptGroup,
+  type FlywheelScoreboard,
+  type FlywheelTick,
+} from "@/lib/admin";
+import { languageFlag, languageName } from "@/lib/api";
+import { useAdminPair } from "@/lib/useAdminPair";
+import AdminTable, { type AdminTableColumn } from "../AdminTable";
+
+const DAY_WINDOWS = [7, 14, 30, 90];
+const DEFAULT_DAYS = 14;
+// The event-frequency rule: one poll a minute, and only while the tab is
+// actually being looked at. The loop ticks every ~2h — anything tighter is
+// noise the server pays for.
+const REFRESH_MS = 60_000;
+const CLOCK_MS = 30_000;
+const ISSUES = "https://github.com/ibalashov/VocabCards/issues";
+const EPIC_ISSUE = 702;
+const EXPERIMENTS_ISSUE = 709;
+const SCENE_VERDICTS_ISSUE = 706;
+const SCENE_QUEUE_ISSUE = 707;
+const HEARTBEAT_ISSUE = 716;
+
+type TickState = "none" | "ok" | "paused" | "stale" | "locked" | "error";
+
+const TICK_LABEL: Record<TickState, string> = {
+  none: "No heartbeat yet",
+  ok: "Running",
+  paused: "Paused",
+  stale: "Stale",
+  locked: "Locked",
+  error: "Error",
+};
+
+// Prominence order: a paused loop and an errored loop both matter more than
+// the freshness flag that would also be set on them.
+function tickState(tick: FlywheelTick | null | undefined): TickState {
+  if (!tick || !tick.ts) return "none";
+  if (tick.status === "error") return "error";
+  if (tick.status === "paused") return "paused";
+  if (tick.stale) return "stale";
+  if (tick.status === "locked") return "locked";
+  return "ok";
+}
+
+function integer(value: number | null | undefined): string {
+  return value == null ? "—" : value.toLocaleString("en-US");
+}
+
+function percent(rate: number | null | undefined): string {
+  // null is "no verdicts yet", which must never render as 0%.
+  return rate == null ? "—" : `${(Math.round(rate * 1000) / 10).toFixed(1)}%`;
+}
+
+function relativeTime(iso: string | null | undefined, now: number): string {
+  if (!iso) return "—";
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return iso;
+  const seconds = Math.max(0, Math.round((now - at) / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
+}
+
+function absoluteTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+function cadence(period: string | number | null | undefined): string | null {
+  if (period == null) return null;
+  if (typeof period === "string") return period;
+  // A numeric period is seconds.
+  if (period >= 3600) return `${Math.round((period / 3600) * 10) / 10}h`;
+  return `${Math.round(period / 60)}m`;
+}
+
+const PROMPT_COLUMNS: AdminTableColumn<FlywheelPromptGroup>[] = [
+  {
+    key: "prompt_ref",
+    label: "Prompt",
+    sortValue: (row) => row.prompt_ref ?? null,
+    render: (row) =>
+      row.prompt_ref ? (
+        <span className="incubator-mono">{row.prompt_ref}</span>
+      ) : (
+        <span className="admin-muted">—</span>
+      ),
+  },
+  {
+    key: "model",
+    label: "Model",
+    sortValue: (row) => row.model ?? null,
+    render: (row) =>
+      row.model ? (
+        <span className="incubator-mono">{row.model}</span>
+      ) : (
+        <span className="admin-muted">—</span>
+      ),
+  },
+  {
+    key: "approve",
+    label: "Approve",
+    numeric: true,
+    sortValue: (row) => row.approve,
+    render: (row) => integer(row.approve),
+  },
+  {
+    key: "unsure",
+    label: "Don't know",
+    numeric: true,
+    sortValue: (row) => row.unsure,
+    render: (row) => integer(row.unsure),
+  },
+  {
+    key: "reject",
+    label: "Reject",
+    numeric: true,
+    sortValue: (row) => row.reject,
+    render: (row) => integer(row.reject),
+  },
+  {
+    key: "total",
+    label: "Verdicts",
+    numeric: true,
+    sortValue: (row) => row.total,
+    render: (row) => integer(row.total),
+  },
+  {
+    key: "approval_rate",
+    label: "Approval",
+    numeric: true,
+    // null sinks to the bottom in AdminTable rather than sorting as zero.
+    sortValue: (row) => row.approval_rate,
+    render: (row) =>
+      row.approval_rate == null ? (
+        <span className="admin-muted" title="No verdicts in this group yet">
+          —
+        </span>
+      ) : (
+        percent(row.approval_rate)
+      ),
+  },
+];
+
+export default function IncubatorPage() {
+  const { pairs, pair, setPair, error: pairError } = useAdminPair();
+  const [days, setDays] = useState(DEFAULT_DAYS);
+  const [board, setBoard] = useState<FlywheelScoreboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const load = useCallback(async () => {
+    if (!pair) return;
+    setLoading(true);
+    try {
+      const fresh = await fetchFlywheelScoreboard(pair, days);
+      setBoard(fresh);
+      setError(null);
+      setFetchedAt(Date.now());
+      setNow(Date.now());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  }, [pair, days]);
+
+  useEffect(() => {
+    setBoard(null);
+    void load();
+  }, [load]);
+
+  // Auto-refresh while visible. The interval keeps running when the tab is
+  // hidden but skips the fetch; coming back refreshes immediately, so a tab
+  // left open overnight isn't showing last night's numbers.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [load]);
+
+  // Relative timestamps ("12 min ago") need their own slow clock.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  const keywords = board?.keywords ?? null;
+  const tick = board?.tick ?? null;
+  const state = tickState(tick);
+  const throughput = useMemo(() => keywords?.throughput ?? [], [keywords]);
+  const today = throughput.length ? throughput[throughput.length - 1] : null;
+
+  return (
+    <>
+      <h1>Incubator</h1>
+      <p className="admin-intro">
+        The quality flywheel: a small tick every couple of hours tops up the
+        review queue and advances experiments, and your verdicts are the ground
+        truth it learns from. Pausing lives on the Mac (
+        <code>make flywheel-pause</code>) — this page is the readout.
+      </p>
+
+      <div className="incubator-toolbar">
+        <select
+          className="admin-input"
+          aria-label="Language pair"
+          value={pair}
+          onChange={(event) => setPair(event.target.value)}
+        >
+          {(pairs ?? []).map((item) => (
+            <option key={item.pair} value={item.pair}>
+              {languageFlag(item.source_language) ?? ""}{" "}
+              {languageName(item.source_language)} {" → "}
+              {languageFlag(item.target_language) ?? ""}{" "}
+              {languageName(item.target_language)}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="admin-btn"
+          onClick={() => void load()}
+          disabled={loading || !pair}
+        >
+          {loading ? "Refreshing…" : "Refresh"}
+        </button>
+        <span className="admin-muted incubator-freshness">
+          {fetchedAt
+            ? `updated ${relativeTime(new Date(fetchedAt).toISOString(), now)} · auto every 60s`
+            : "auto-refreshes every 60s"}
+        </span>
+      </div>
+
+      {(pairError || error) && <p className="admin-error">{pairError || error}</p>}
+      {!board && !error && <p className="admin-muted">Loading scoreboard…</p>}
+
+      {board && (
+        <>
+          <TickPanel tick={tick} state={state} now={now} />
+
+          <section className={`admin-pane incubator-panel${keywords ? "" : " is-empty"}`}>
+            <h2>Queue health</h2>
+            <div className="incubator-tiles">
+              <Tile
+                label="Review queue"
+                value={integer(keywords?.queue_depth)}
+                note="candidates waiting"
+              />
+              <Tile
+                label="Verdicts"
+                value={integer(keywords?.totals.total)}
+                note="all time, this pair"
+              />
+              <Tile
+                label="Approval rate"
+                value={percent(keywords?.totals.approval_rate)}
+                note="approve ÷ all verdicts"
+              />
+              <Tile
+                label="Verdicts today"
+                value={integer(today?.total)}
+                note={today ? today.date : "no data"}
+              />
+            </div>
+            <Link
+              className="admin-btn primary incubator-review-link"
+              href={`/admin/keywords/review?pair=${encodeURIComponent(pair)}`}
+            >
+              Review now →
+            </Link>
+          </section>
+
+          <ThroughputPanel days={days} onDays={setDays} rows={throughput} />
+
+          <section className="admin-pane incubator-panel">
+            <h2>Prompt performance</h2>
+            <p className="admin-pane-hint">
+              Approval rate per <code>prompt_ref</code>{" × "}model, over every
+              verdict recorded for this pair. A group with no verdicts shows
+              &ldquo;—&rdquo;, never 0% — unknown is not a plateau.
+            </p>
+            <AdminTable
+              columns={PROMPT_COLUMNS}
+              rows={keywords?.by_prompt ?? []}
+              rowKey={(row) => `${row.prompt_ref ?? "—"}::${row.model ?? "—"}`}
+              storageKey="admin.incubator.prompts.v1"
+              defaultSort={{ key: "total", direction: "desc" }}
+              tools={
+                <span className="admin-muted">
+                  {(keywords?.by_prompt.length ?? 0).toLocaleString("en-US")} groups
+                </span>
+              }
+              empty={
+                <p className="admin-muted">
+                  No reviewed keywords for this pair yet — verdicts from the
+                  review queue land here.
+                </p>
+              }
+            />
+          </section>
+
+          <div className="incubator-coming">
+            <ComingCard
+              title="Experiments"
+              issue={EXPERIMENTS_ISSUE}
+              body="The incubator register — hypothesis, variant, probe set, metric, increments done — arrives with the experiment protocol. Until then the loop only runs the exploit half: top up the queue, ingest verdicts."
+            />
+            <ComingCard
+              title="Scenes"
+              issue={SCENE_VERDICTS_ISSUE}
+              extraIssue={SCENE_QUEUE_ISSUE}
+              body="Scene (card) verdicts join the same loop once cards carry approve / don't know / reject with reason tags, and the review panel grows a scenes tab. The scoreboard already declares the section."
+            />
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Tile({
+  label,
+  value,
+  note,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+}) {
+  return (
+    <div className="incubator-tile">
+      <div className="incubator-tile-label">{label}</div>
+      <div className="incubator-tile-value">{value}</div>
+      {note && <div className="incubator-tile-note">{note}</div>}
+    </div>
+  );
+}
+
+function TickPanel({
+  tick,
+  state,
+  now,
+}: {
+  tick: FlywheelTick | null;
+  state: TickState;
+  now: number;
+}) {
+  const period = cadence(tick?.period);
+  const digest = tick?.digest_issue ?? null;
+  return (
+    <section className={`admin-pane incubator-tick state-${state}`}>
+      <div className="incubator-tick-head">
+        <span className={`incubator-pill state-${state}`}>
+          <span aria-hidden="true" className="incubator-pill-dot" />
+          {TICK_LABEL[state]}
+        </span>
+        <div className="incubator-tick-when">
+          {state === "none" ? (
+            <>
+              <strong>The tick hasn&rsquo;t reported yet.</strong>
+              <span className="admin-muted">
+                The heartbeat ships with VocabCards#{HEARTBEAT_ISSUE}; everything
+                below is live from the scoreboard regardless.
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>Last tick {relativeTime(tick?.ts, now)}</strong>
+              <span className="admin-muted">
+                {absoluteTime(tick?.ts)}
+                {period ? ` · every ~${period}` : ""}
+              </span>
+            </>
+          )}
+        </div>
+        <div className="incubator-tick-links">
+          {digest != null && (
+            <a href={`${ISSUES}/${digest}`} target="_blank" rel="noreferrer">
+              Digest #{digest} ↗
+            </a>
+          )}
+          <a href={`${ISSUES}/${EPIC_ISSUE}`} target="_blank" rel="noreferrer">
+            Epic #{EPIC_ISSUE} ↗
+          </a>
+        </div>
+      </div>
+
+      {state === "paused" && (
+        <p className="incubator-tick-alert">
+          Ticks are paused — the loop is standing still until{" "}
+          <code>make flywheel-resume</code> runs on the Mac.
+        </p>
+      )}
+      {state === "stale" && (
+        <p className="incubator-tick-alert">
+          No tick within the expected window. A sleeping Mac skips ticks and
+          rolls forward; if it stays stale, check the runner.
+        </p>
+      )}
+      {state === "error" && (
+        <p className="incubator-tick-alert">
+          The last tick ended in an error — see the digest thread for what it was
+          doing.
+        </p>
+      )}
+      {state === "locked" && (
+        <p className="incubator-tick-alert">
+          A tick is holding the lock. Locks older than three hours are reclaimed
+          automatically.
+        </p>
+      )}
+
+      {tick && state !== "none" && (
+        <div className="incubator-tick-metrics">
+          <span>
+            <strong>{integer(tick.queue_depth)}</strong> queue at tick
+          </span>
+          <span>
+            <strong>{integer(tick.verdicts_since_last)}</strong> verdicts since
+            last
+          </span>
+          <span>
+            <strong>{integer(tick.generated)}</strong> generated
+          </span>
+        </div>
+      )}
+      {tick?.note && <p className="incubator-tick-note">{tick.note}</p>}
+    </section>
+  );
+}
+
+// Stacked bars, one column per day, zero days included: the server emits every
+// day in the window so an idle day reads as idle rather than as missing data.
+function ThroughputPanel({
+  days,
+  onDays,
+  rows,
+}: {
+  days: number;
+  onDays: (days: number) => void;
+  rows: FlywheelDay[];
+}) {
+  const max = rows.reduce((peak, row) => Math.max(peak, row.total), 0);
+  // Label every nth day so 90-day windows don't collide; the last day always
+  // gets one.
+  const step = Math.max(1, Math.ceil(rows.length / 8));
+  const total = rows.reduce((sum, row) => sum + row.total, 0);
+
+  return (
+    <section className="admin-pane incubator-panel">
+      <div className="incubator-chart-head">
+        <h2>Throughput</h2>
+        <div className="incubator-range" role="group" aria-label="Window in days">
+          {DAY_WINDOWS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={option === days ? "active" : ""}
+              aria-pressed={option === days}
+              onClick={() => onDays(option)}
+            >
+              {option}d
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="incubator-legend">
+        <span className="approve">Approve</span>
+        <span className="unsure">Don&rsquo;t know</span>
+        <span className="reject">Reject</span>
+        <span className="admin-muted">
+          {total.toLocaleString("en-US")} verdicts over {days} days · peak{" "}
+          {max.toLocaleString("en-US")}/day
+        </span>
+      </div>
+
+      {max === 0 ? (
+        <p className="admin-muted">
+          No verdicts in this window. Reviewing candidates is what moves the
+          loop.
+        </p>
+      ) : (
+        <div
+          className="incubator-chart"
+          role="img"
+          aria-label={`Verdicts per day over the last ${days} days: ${total} in total, peaking at ${max} in a day.`}
+        >
+          {rows.map((row, index) => {
+            const labelled = index % step === 0 || index === rows.length - 1;
+            const top =
+              row.reject > 0 ? "reject" : row.unsure > 0 ? "unsure" : "approve";
+            return (
+              <div className="incubator-chart-col" key={row.date}>
+                <div className="incubator-chart-stack">
+                  {row.total === 0 ? (
+                    <span className="incubator-chart-zero" />
+                  ) : (
+                    (["approve", "unsure", "reject"] as const).map((kind) =>
+                      row[kind] > 0 ? (
+                        <span
+                          key={kind}
+                          className={`incubator-chart-seg ${kind}${top === kind ? " top" : ""}`}
+                          style={{ height: `${(row[kind] / max) * 100}%` }}
+                        />
+                      ) : null,
+                    )
+                  )}
+                </div>
+                <span className="incubator-chart-tip" role="presentation">
+                  <strong>{row.date}</strong>
+                  {row.total === 0
+                    ? " · no verdicts"
+                    : ` · ${row.approve} / ${row.unsure} / ${row.reject} · ${percent(row.approval_rate)}`}
+                </span>
+                <span className="incubator-chart-label">
+                  {labelled ? row.date.slice(5) : ""}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <details className="incubator-chart-table">
+        <summary>Show as table</summary>
+        <div className="lab-table-scroll">
+          <table className="lab-table">
+            <thead>
+              <tr>
+                <th scope="col">Day</th>
+                <th scope="col" className="num">
+                  Approve
+                </th>
+                <th scope="col" className="num">
+                  Don&rsquo;t know
+                </th>
+                <th scope="col" className="num">
+                  Reject
+                </th>
+                <th scope="col" className="num">
+                  Total
+                </th>
+                <th scope="col" className="num">
+                  Approval
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.date}>
+                  <td>{row.date}</td>
+                  <td className="num">{row.approve}</td>
+                  <td className="num">{row.unsure}</td>
+                  <td className="num">{row.reject}</td>
+                  <td className="num">{row.total}</td>
+                  <td className="num">{percent(row.approval_rate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+function ComingCard({
+  title,
+  issue,
+  extraIssue,
+  body,
+}: {
+  title: string;
+  issue: number;
+  extraIssue?: number;
+  body: string;
+}) {
+  return (
+    <section className="admin-pane incubator-coming-card">
+      <div className="incubator-coming-head">
+        <h2>{title}</h2>
+        <span className="incubator-badge">Coming</span>
+      </div>
+      <p className="admin-muted">{body}</p>
+      <p className="incubator-coming-links">
+        <a href={`${ISSUES}/${issue}`} target="_blank" rel="noreferrer">
+          VocabCards#{issue} ↗
+        </a>
+        {extraIssue != null && (
+          <a href={`${ISSUES}/${extraIssue}`} target="_blank" rel="noreferrer">
+            VocabCards#{extraIssue} ↗
+          </a>
+        )}
+      </p>
+    </section>
+  );
+}

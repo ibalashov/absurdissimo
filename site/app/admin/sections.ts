@@ -47,6 +47,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       "Bulk-seed keyword candidates from curated sets or a manual word list.",
   },
   {
+    title: "Incubator",
+    href: "/admin/incubator",
+    description:
+      "Is the quality flywheel alive? Tick heartbeat, queue health, verdict throughput, prompt performance.",
+  },
+  {
     title: "Association quality",
     href: "/admin/labs",
     description:
