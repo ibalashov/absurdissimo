@@ -1215,3 +1215,69 @@ export function fetchCardGenerationDetail(
     `/admin/cards/${associationId}/details`,
   );
 }
+
+// Flywheel scoreboard (VocabCards #705, epic #702) — the one read behind the
+// Incubator dashboard: keyword review verdicts grouped by prompt_ref x model,
+// the live review-queue depth, and verdicts per day over the window.
+export interface FlywheelVerdictStats {
+  approve: number;
+  unsure: number;
+  reject: number;
+  total: number;
+  // null, never 0, when the group has no verdicts: "unknown" must not render
+  // as a 0% approval rate (the server is deliberate about this).
+  approval_rate: number | null;
+}
+
+export interface FlywheelPromptGroup extends FlywheelVerdictStats {
+  prompt_ref: string | null;
+  model: string | null;
+}
+
+export interface FlywheelDay extends FlywheelVerdictStats {
+  date: string;
+}
+
+export interface FlywheelKeywords {
+  by_prompt: FlywheelPromptGroup[];
+  totals: FlywheelVerdictStats;
+  queue_depth: number;
+  throughput: FlywheelDay[];
+}
+
+export type FlywheelTickStatus = "ok" | "paused" | "locked" | "error";
+
+// Heartbeat written by the local tick runner (VocabCards #716). The whole
+// section is optional: until the runner ships one, the dashboard renders
+// "no heartbeat yet" rather than an error.
+export interface FlywheelTick {
+  ts: string | null;
+  status: FlywheelTickStatus | string | null;
+  queue_depth: number | null;
+  verdicts_since_last: number | null;
+  generated: number | null;
+  // Issue number of the standing digest thread in the VocabCards repo.
+  digest_issue: number | null;
+  note: string | null;
+  // Nominal cadence, as the runner words it (e.g. "2h").
+  period: string | number | null;
+  stale: boolean | null;
+}
+
+export interface FlywheelScoreboard {
+  pair: string;
+  keywords: FlywheelKeywords;
+  // Scene verdicts land with #706; the server declares the key as null today.
+  cards: unknown | null;
+  tick?: FlywheelTick | null;
+}
+
+export function fetchFlywheelScoreboard(
+  pair: string,
+  days: number,
+): Promise<FlywheelScoreboard> {
+  const params = new URLSearchParams({ pair, days: String(days) });
+  return adminFetch<FlywheelScoreboard>(
+    `/admin/flywheel/scoreboard?${params.toString()}`,
+  );
+}

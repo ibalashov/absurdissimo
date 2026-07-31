@@ -1,0 +1,512 @@
+/* Incubator dashboard (VocabCards #717). Tokens and table chrome come from
+   globals.css + admin.css; this file adds the panels, the stat tiles, and the
+   throughput chart. */
+
+:root {
+  /* Verdict colors. The review panel's tally uses softer tints for text; chart
+     marks need real separation, so these steps are the ones that clear the
+     colorblind check against the dark surface (protan ΔE 11.7 between approve
+     and don't-know, all three ≥ 3:1 on #141414). */
+  --verdict-approve: #4ea86e;
+  --verdict-unsure: #e8b73c;
+  --verdict-reject: #e0574f;
+}
+
+.incubator-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1.5rem;
+}
+
+.incubator-freshness {
+  font-size: 0.8rem;
+}
+
+.incubator-panel h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.incubator-mono {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+/* ---- Tick status: the "is the loop alive" panel ---- */
+
+.incubator-tick {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.incubator-tick.state-ok {
+  border-left-color: var(--verdict-approve);
+}
+
+.incubator-tick.state-paused,
+.incubator-tick.state-stale {
+  border-left-color: var(--verdict-unsure);
+  background: color-mix(in srgb, var(--verdict-unsure) 7%, var(--surface));
+}
+
+.incubator-tick.state-error {
+  border-left-color: var(--verdict-reject);
+  background: color-mix(in srgb, var(--verdict-reject) 8%, var(--surface));
+}
+
+.incubator-tick-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+}
+
+.incubator-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.incubator-pill-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.incubator-pill.state-ok {
+  color: var(--verdict-approve);
+  border-color: color-mix(in srgb, var(--verdict-approve) 45%, transparent);
+}
+
+.incubator-pill.state-paused,
+.incubator-pill.state-stale,
+.incubator-pill.state-locked {
+  color: var(--verdict-unsure);
+  border-color: color-mix(in srgb, var(--verdict-unsure) 45%, transparent);
+}
+
+.incubator-pill.state-error {
+  color: var(--verdict-reject);
+  border-color: color-mix(in srgb, var(--verdict-reject) 45%, transparent);
+}
+
+.incubator-tick-when {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.incubator-tick-when .admin-muted {
+  font-size: 0.8rem;
+}
+
+.incubator-tick-links {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-left: auto;
+  font-size: 0.82rem;
+}
+
+.incubator-tick-links a {
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.incubator-tick-links a:hover {
+  text-decoration: underline;
+}
+
+.incubator-tick-alert {
+  margin-top: 0.9rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.incubator-tick-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-top: 0.9rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.incubator-tick-metrics strong {
+  color: var(--text);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  margin-right: 0.25rem;
+}
+
+.incubator-tick-note {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* ---- Queue health tiles ---- */
+
+.incubator-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.incubator-tile {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  padding: 0.9rem 1rem;
+}
+
+.incubator-tile-label {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.incubator-tile-value {
+  font-size: 1.85rem;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  margin-top: 0.2rem;
+}
+
+.incubator-tile-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.incubator-review-link {
+  display: inline-block;
+  text-decoration: none;
+}
+
+/* ---- Throughput chart ---- */
+
+.incubator-chart-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.incubator-chart-head h2 {
+  margin-bottom: 0;
+}
+
+.incubator-range {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.incubator-range button {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+}
+
+.incubator-range button:first-child {
+  border-left: 0;
+}
+
+.incubator-range button:hover {
+  color: var(--text);
+}
+
+.incubator-range button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.incubator-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.incubator-legend > span::before {
+  content: "";
+  display: inline-block;
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 3px;
+  margin-right: 0.35rem;
+  vertical-align: -0.02rem;
+}
+
+.incubator-legend .approve::before {
+  background: var(--verdict-approve);
+}
+
+.incubator-legend .unsure::before {
+  background: var(--verdict-unsure);
+}
+
+.incubator-legend .reject::before {
+  background: var(--verdict-reject);
+}
+
+.incubator-legend .admin-muted::before {
+  display: none;
+}
+
+.incubator-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 190px;
+  padding-top: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.incubator-chart-col {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* Room for the absolutely-positioned day label below the bar. */
+  padding-bottom: 1.1rem;
+}
+
+.incubator-chart-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-start;
+  gap: 2px;
+  height: 150px;
+}
+
+.incubator-chart-seg {
+  display: block;
+  flex: 0 0 auto;
+  min-height: 2px;
+  border-radius: 1px;
+}
+
+/* Rounded data-end on the topmost segment only — the bar's far end, not every
+   slice of it. */
+.incubator-chart-seg.top {
+  border-radius: 4px 4px 1px 1px;
+}
+
+.incubator-chart-seg.approve {
+  background: var(--verdict-approve);
+}
+
+.incubator-chart-seg.unsure {
+  background: var(--verdict-unsure);
+}
+
+.incubator-chart-seg.reject {
+  background: var(--verdict-reject);
+}
+
+/* An idle day is a flat mark on the baseline, not a hole in the series. */
+.incubator-chart-zero {
+  display: block;
+  margin-top: auto;
+  height: 2px;
+  background: var(--border);
+}
+
+/* Positioned rather than laid out in the column: at a 90-day window a column
+   is ~13px wide, and an in-flow label would clip to "07". Labelled columns are
+   spaced far enough apart that overflowing the column is free. */
+.incubator-chart-label {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  white-space: nowrap;
+}
+
+/* The end labels stay inside the plot instead of hanging off it. */
+.incubator-chart-col:first-child .incubator-chart-label {
+  left: 0;
+  transform: none;
+}
+
+.incubator-chart-col:last-child .incubator-chart-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.incubator-chart-tip {
+  position: absolute;
+  bottom: calc(100% - 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: 0 10px 24px #0007;
+  padding: 0.3rem 0.55rem;
+  color: var(--text);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.incubator-chart-col:hover .incubator-chart-tip {
+  opacity: 1;
+}
+
+/* Edge columns keep their tooltip inside the panel. */
+.incubator-chart-col:first-child .incubator-chart-tip {
+  left: 0;
+  transform: none;
+}
+
+.incubator-chart-col:last-child .incubator-chart-tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.incubator-chart-table {
+  margin-top: 1rem;
+}
+
+.incubator-chart-table > summary {
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  width: fit-content;
+}
+
+.incubator-chart-table > .lab-table-scroll {
+  margin-top: 0.6rem;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+/* ---- Placeholder cards ---- */
+
+.incubator-coming {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: 0.9rem;
+}
+
+.incubator-coming-card {
+  border: 1px dashed var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  padding: 1.1rem 1.25rem;
+}
+
+.incubator-coming-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.incubator-coming-head h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 0;
+}
+
+.incubator-badge {
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0.1rem 0.5rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.incubator-coming-card p {
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.incubator-coming-links {
+  display: flex;
+  gap: 0.9rem;
+  margin-top: 0.6rem;
+}
+
+.incubator-coming-links a {
+  color: var(--accent);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+.incubator-coming-links a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .incubator-tick-links {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .incubator-chart {
+    height: 150px;
+  }
+
+  .incubator-chart-stack {
+    height: 115px;
+  }
+}
