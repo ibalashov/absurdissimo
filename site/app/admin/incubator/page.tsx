@@ -9,14 +9,17 @@
 // The kill switch is a local marker on the Mac (`make flywheel-pause`); this
 // page only *shows* the paused state the heartbeat reports.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   fetchFlywheelScoreboard,
+  type FlywheelCardPromptGroup,
+  type FlywheelCards,
   type FlywheelDay,
   type FlywheelPromptGroup,
   type FlywheelScoreboard,
   type FlywheelTick,
+  type FlywheelVerdictStats,
 } from "@/lib/admin";
 import { languageFlag, languageName } from "@/lib/api";
 import { useAdminPair } from "@/lib/useAdminPair";
@@ -32,8 +35,6 @@ const CLOCK_MS = 30_000;
 const ISSUES = "https://github.com/ibalashov/VocabCards/issues";
 const EPIC_ISSUE = 702;
 const EXPERIMENTS_ISSUE = 709;
-const SCENE_VERDICTS_ISSUE = 706;
-const SCENE_QUEUE_ISSUE = 707;
 const HEARTBEAT_ISSUE = 716;
 
 type TickState = "none" | "ok" | "paused" | "stale" | "locked" | "error";
@@ -95,29 +96,18 @@ function cadence(period: string | number | null | undefined): string | null {
   return `${Math.round(period / 60)}m`;
 }
 
-const PROMPT_COLUMNS: AdminTableColumn<FlywheelPromptGroup>[] = [
-  {
-    key: "prompt_ref",
-    label: "Prompt",
-    sortValue: (row) => row.prompt_ref ?? null,
-    render: (row) =>
-      row.prompt_ref ? (
-        <span className="incubator-mono">{row.prompt_ref}</span>
-      ) : (
-        <span className="admin-muted">—</span>
-      ),
-  },
-  {
-    key: "model",
-    label: "Model",
-    sortValue: (row) => row.model ?? null,
-    render: (row) =>
-      row.model ? (
-        <span className="incubator-mono">{row.model}</span>
-      ) : (
-        <span className="admin-muted">—</span>
-      ),
-  },
+function mono(value: string | null): ReactNode {
+  return value ? (
+    <span className="incubator-mono">{value}</span>
+  ) : (
+    <span className="admin-muted">—</span>
+  );
+}
+
+// The verdict columns are identical for keyword and scene groups; only the
+// prompt identifier differs (prompt_ref vs the scene prompt_version).
+function verdictColumns<Row extends FlywheelVerdictStats>(): AdminTableColumn<Row>[] {
+  return [
   {
     key: "approve",
     label: "Approve",
@@ -161,6 +151,39 @@ const PROMPT_COLUMNS: AdminTableColumn<FlywheelPromptGroup>[] = [
         percent(row.approval_rate)
       ),
   },
+  ];
+}
+
+const PROMPT_COLUMNS: AdminTableColumn<FlywheelPromptGroup>[] = [
+  {
+    key: "prompt_ref",
+    label: "Prompt",
+    sortValue: (row) => row.prompt_ref ?? null,
+    render: (row) => mono(row.prompt_ref),
+  },
+  {
+    key: "model",
+    label: "Model",
+    sortValue: (row) => row.model ?? null,
+    render: (row) => mono(row.model),
+  },
+  ...verdictColumns<FlywheelPromptGroup>(),
+];
+
+const CARD_PROMPT_COLUMNS: AdminTableColumn<FlywheelCardPromptGroup>[] = [
+  {
+    key: "prompt_version",
+    label: "Scene prompt",
+    sortValue: (row) => row.prompt_version ?? null,
+    render: (row) => mono(row.prompt_version),
+  },
+  {
+    key: "model",
+    label: "Model",
+    sortValue: (row) => row.model ?? null,
+    render: (row) => mono(row.model),
+  },
+  ...verdictColumns<FlywheelCardPromptGroup>(),
 ];
 
 export default function IncubatorPage() {
@@ -219,6 +242,7 @@ export default function IncubatorPage() {
   const keywords = board?.keywords ?? null;
   const tick = board?.tick ?? null;
   const state = tickState(tick);
+  const cards = board?.cards ?? null;
   const throughput = useMemo(() => keywords?.throughput ?? [], [keywords]);
   const today = throughput.length ? throughput[throughput.length - 1] : null;
 
@@ -271,7 +295,7 @@ export default function IncubatorPage() {
           <TickPanel tick={tick} state={state} now={now} />
 
           <section className={`admin-pane incubator-panel${keywords ? "" : " is-empty"}`}>
-            <h2>Queue health</h2>
+            <h2>Keyword queue</h2>
             <div className="incubator-tiles">
               <Tile
                 label="Review queue"
@@ -302,10 +326,12 @@ export default function IncubatorPage() {
             </Link>
           </section>
 
+          <ScenePanel cards={cards} pair={pair} />
+
           <ThroughputPanel days={days} onDays={setDays} rows={throughput} />
 
           <section className="admin-pane incubator-panel">
-            <h2>Prompt performance</h2>
+            <h2>Keyword prompt performance</h2>
             <p className="admin-pane-hint">
               Approval rate per <code>prompt_ref</code>{" × "}model, over every
               verdict recorded for this pair. A group with no verdicts shows
@@ -337,12 +363,6 @@ export default function IncubatorPage() {
               issue={EXPERIMENTS_ISSUE}
               body="The incubator register — hypothesis, variant, probe set, metric, increments done — arrives with the experiment protocol. Until then the loop only runs the exploit half: top up the queue, ingest verdicts."
             />
-            <ComingCard
-              title="Scenes"
-              issue={SCENE_VERDICTS_ISSUE}
-              extraIssue={SCENE_QUEUE_ISSUE}
-              body="Scene (card) verdicts join the same loop once cards carry approve / don't know / reject with reason tags, and the review panel grows a scenes tab. The scoreboard already declares the section."
-            />
           </div>
         </>
       )}
@@ -365,6 +385,86 @@ function Tile({
       <div className="incubator-tile-value">{value}</div>
       {note && <div className="incubator-tile-note">{note}</div>}
     </div>
+  );
+}
+
+// Scene verdicts (VocabCards #706/#707): the same scoreboard section the
+// keyword panel shows, over generated cards, with the way into their queue.
+function ScenePanel({
+  cards,
+  pair,
+}: {
+  cards: FlywheelCards | null;
+  pair: string;
+}) {
+  const throughput = cards?.throughput ?? [];
+  const today = throughput.length ? throughput[throughput.length - 1] : null;
+  return (
+    <section className={`admin-pane incubator-panel${cards ? "" : " is-empty"}`}>
+      <h2>Scene queue</h2>
+      <p className="admin-pane-hint">
+        Generated cards on the current scene prompt, unreviewed. A reject also
+        retires the card, so these verdicts move the corpus, not just the
+        scoreboard.
+      </p>
+      {cards ? (
+        <>
+          <div className="incubator-tiles">
+            <Tile
+              label="Review queue"
+              value={integer(cards.queue_depth)}
+              note="cards waiting"
+            />
+            <Tile
+              label="Verdicts"
+              value={integer(cards.totals.total)}
+              note="all time, this pair"
+            />
+            <Tile
+              label="Approval rate"
+              value={percent(cards.totals.approval_rate)}
+              note="approve ÷ all verdicts"
+            />
+            <Tile
+              label="Verdicts today"
+              value={integer(today?.total)}
+              note={today ? today.date : "no data"}
+            />
+          </div>
+          <Link
+            className="admin-btn primary incubator-review-link"
+            href={`/admin/scenes/review?pair=${encodeURIComponent(pair)}`}
+          >
+            Review scenes →
+          </Link>
+          <details className="incubator-chart-table">
+            <summary>Scene prompt performance</summary>
+            <AdminTable
+              columns={CARD_PROMPT_COLUMNS}
+              rows={cards.by_prompt}
+              rowKey={(row) => `${row.prompt_version ?? "—"}::${row.model ?? "—"}`}
+              storageKey="admin.incubator.card-prompts.v1"
+              defaultSort={{ key: "total", direction: "desc" }}
+              tools={
+                <span className="admin-muted">
+                  {cards.by_prompt.length.toLocaleString("en-US")} groups
+                </span>
+              }
+              empty={
+                <p className="admin-muted">
+                  No reviewed cards for this pair yet — verdicts from the scene
+                  queue land here.
+                </p>
+              }
+            />
+          </details>
+        </>
+      ) : (
+        <p className="admin-muted">
+          The server didn&rsquo;t return a scenes section — an older deploy.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -481,7 +581,7 @@ function ThroughputPanel({
   return (
     <section className="admin-pane incubator-panel">
       <div className="incubator-chart-head">
-        <h2>Throughput</h2>
+        <h2>Keyword throughput</h2>
         <div className="incubator-range" role="group" aria-label="Window in days">
           {DAY_WINDOWS.map((option) => (
             <button
@@ -599,12 +699,10 @@ function ThroughputPanel({
 function ComingCard({
   title,
   issue,
-  extraIssue,
   body,
 }: {
   title: string;
   issue: number;
-  extraIssue?: number;
   body: string;
 }) {
   return (
@@ -618,11 +716,6 @@ function ComingCard({
         <a href={`${ISSUES}/${issue}`} target="_blank" rel="noreferrer">
           VocabCards#{issue} ↗
         </a>
-        {extraIssue != null && (
-          <a href={`${ISSUES}/${extraIssue}`} target="_blank" rel="noreferrer">
-            VocabCards#{extraIssue} ↗
-          </a>
-        )}
       </p>
     </section>
   );
