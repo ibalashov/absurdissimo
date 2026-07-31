@@ -56,11 +56,15 @@ export function adminImageUrl(imageUrl: string, width?: number): string {
 
 // Carries the HTTP status so callers can branch on the API's meaningful
 // conflicts (409 already-member / stale order, 404 unknown word or member).
+// `detail` keeps the raw error body so a form can map a 422 back onto the
+// field that caused it instead of only showing the flattened message.
 export class AdminApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  detail: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -100,10 +104,7 @@ async function adminFetch<T>(
         : detail && typeof detail.message === "string"
           ? detail.message
           : `Admin API ${path} responded ${res.status}`;
-    throw new AdminApiError(
-      res.status,
-      message,
-    );
+    throw new AdminApiError(res.status, message, detail);
   }
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -1365,4 +1366,116 @@ export function fetchFlywheelScoreboard(
   return adminFetch<FlywheelScoreboard>(
     `/admin/flywheel/scoreboard?${params.toString()}`,
   );
+}
+
+// Flywheel config (VocabCards #726/#727) — the tick's dials, moved out of the
+// runner's local config.json into the settings KV so the Incubator page can
+// read and change them. Same override/default contract as the generation
+// settings (`effective` + compile-time `defaults` + `overridden`), on its own
+// endpoint: these never appear in the /admin/settings payload.
+export const FLYWHEEL_CONFIG_FIELDS = [
+  "pair",
+  "daily_target",
+  "queue_floor",
+  "topup_words",
+  "max_generations",
+  "max_judgements",
+  "tick_period_seconds",
+] as const;
+
+export type FlywheelConfigField = (typeof FLYWHEEL_CONFIG_FIELDS)[number];
+
+export interface FlywheelConfig {
+  pair: string;
+  daily_target: number;
+  queue_floor: number;
+  topup_words: number;
+  max_generations: number;
+  max_judgements: number;
+  tick_period_seconds: number;
+}
+
+export interface FlywheelConfigResponse {
+  effective: FlywheelConfig;
+  defaults: FlywheelConfig;
+  overridden: FlywheelConfigField[];
+  // Tick-owned status, not a dial: the standing digest thread's issue number.
+  digest_issue: number | null;
+}
+
+// A partial update. An explicit null clears the override for that key, which
+// is how "reset to default" is expressed — distinct from typing the default
+// value, which stores it as an override.
+export type FlywheelConfigPatch = Partial<
+  Record<FlywheelConfigField, string | number | null>
+>;
+
+export function fetchFlywheelConfig(): Promise<FlywheelConfigResponse> {
+  return adminFetch<FlywheelConfigResponse>("/admin/flywheel/config");
+}
+
+export function updateFlywheelConfig(
+  patch: FlywheelConfigPatch,
+): Promise<FlywheelConfigResponse> {
+  return adminFetch<FlywheelConfigResponse>("/admin/flywheel/config", {
+    method: "PUT",
+    json: patch,
+  });
+}
+
+function isConfigField(value: unknown): value is FlywheelConfigField {
+  return (
+    typeof value === "string" &&
+    (FLYWHEEL_CONFIG_FIELDS as readonly string[]).includes(value)
+  );
+}
+
+// Map a rejected PUT back onto the fields that caused it. FastAPI can phrase a
+// 422 three ways depending on whether the endpoint validates by model or by
+// hand, so all three are accepted and anything unrecognised stays a form-level
+// error (the caller keeps showing err.message alongside these).
+export function flywheelFieldErrors(
+  err: unknown,
+): Partial<Record<FlywheelConfigField, string>> {
+  const out: Partial<Record<FlywheelConfigField, string>> = {};
+  if (!(err instanceof AdminApiError)) return out;
+  const detail = err.detail;
+
+  // 1. Pydantic's list of {loc, msg}.
+  if (Array.isArray(detail)) {
+    for (const item of detail) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as { loc?: unknown; msg?: unknown };
+      const loc = Array.isArray(entry.loc) ? entry.loc : [];
+      const field = [...loc].reverse().find(isConfigField);
+      if (field && typeof entry.msg === "string") out[field] ??= entry.msg;
+    }
+    return out;
+  }
+
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    // 2. A single {field, message} object.
+    if (isConfigField(record.field)) {
+      const message = record.message ?? record.detail ?? record.msg;
+      out[record.field] =
+        typeof message === "string" ? message : "Rejected by the server.";
+      return out;
+    }
+    // 3. A {field: message} map.
+    for (const [key, value] of Object.entries(record)) {
+      if (isConfigField(key) && typeof value === "string") out[key] = value;
+    }
+    return out;
+  }
+
+  // 4. A plain string that names exactly one field — attach it there rather
+  // than only at form level, so the offending row is the one that lights up.
+  if (typeof detail === "string") {
+    const named = FLYWHEEL_CONFIG_FIELDS.filter((field) =>
+      detail.includes(field),
+    );
+    if (named.length === 1) out[named[0]] = detail;
+  }
+  return out;
 }
