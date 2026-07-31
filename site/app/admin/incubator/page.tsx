@@ -1,13 +1,16 @@
 "use client";
 
-// Incubator dashboard (VocabCards #717, epic #702): the "is the quality
-// flywheel alive?" view. Everything on the page is one read of
-// GET /admin/flywheel/scoreboard — tick heartbeat, review-queue health,
-// verdict throughput, and prompt_ref x model performance.
+// Incubator (VocabCards #717/#727, epic #702): the "is the quality flywheel
+// alive?" view, in two tabs.
 //
-// Display-only by design: pause/resume is deliberately NOT a web control.
-// The kill switch is a local marker on the Mac (`make flywheel-pause`); this
-// page only *shows* the paused state the heartbeat reports.
+// Status — everything on it is one read of GET /admin/flywheel/scoreboard:
+// tick heartbeat, review-queue health, verdict throughput, and prompt_ref x
+// model performance. Settings — the tick's dials, from the separate
+// GET/PUT /admin/flywheel/config (see IncubatorSettings).
+//
+// Pause/resume is deliberately NOT a web control on either tab. The kill
+// switch is a local marker on the Mac (`make flywheel-pause`); this page only
+// *shows* the paused state the heartbeat reports.
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -24,6 +27,18 @@ import {
 import { languageFlag, languageName } from "@/lib/api";
 import { useAdminPair } from "@/lib/useAdminPair";
 import AdminTable, { type AdminTableColumn } from "../AdminTable";
+import IncubatorSettings from "./IncubatorSettings";
+import {
+  ISSUES,
+  TICK_LABEL,
+  absoluteTime,
+  cadence,
+  integer,
+  percent,
+  relativeTime,
+  tickState,
+  type TickState,
+} from "./format";
 
 const DAY_WINDOWS = [7, 14, 30, 90];
 const DEFAULT_DAYS = 14;
@@ -32,69 +47,16 @@ const DEFAULT_DAYS = 14;
 // noise the server pays for.
 const REFRESH_MS = 60_000;
 const CLOCK_MS = 30_000;
-const ISSUES = "https://github.com/ibalashov/VocabCards/issues";
 const EPIC_ISSUE = 702;
 const EXPERIMENTS_ISSUE = 709;
 const HEARTBEAT_ISSUE = 716;
 
-type TickState = "none" | "ok" | "paused" | "stale" | "locked" | "error";
+type PageTab = "status" | "settings";
 
-const TICK_LABEL: Record<TickState, string> = {
-  none: "No heartbeat yet",
-  ok: "Running",
-  paused: "Paused",
-  stale: "Stale",
-  locked: "Locked",
-  error: "Error",
-};
-
-// Prominence order: a paused loop and an errored loop both matter more than
-// the freshness flag that would also be set on them.
-function tickState(tick: FlywheelTick | null | undefined): TickState {
-  if (!tick || !tick.ts) return "none";
-  if (tick.status === "error") return "error";
-  if (tick.status === "paused") return "paused";
-  if (tick.stale) return "stale";
-  if (tick.status === "locked") return "locked";
-  return "ok";
-}
-
-function integer(value: number | null | undefined): string {
-  return value == null ? "—" : value.toLocaleString("en-US");
-}
-
-function percent(rate: number | null | undefined): string {
-  // null is "no verdicts yet", which must never render as 0%.
-  return rate == null ? "—" : `${(Math.round(rate * 1000) / 10).toFixed(1)}%`;
-}
-
-function relativeTime(iso: string | null | undefined, now: number): string {
-  if (!iso) return "—";
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return iso;
-  const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 60) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} d ago`;
-}
-
-function absoluteTime(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
-function cadence(period: string | number | null | undefined): string | null {
-  if (period == null) return null;
-  if (typeof period === "string") return period;
-  // A numeric period is seconds.
-  if (period >= 3600) return `${Math.round((period / 3600) * 10) / 10}h`;
-  return `${Math.round(period / 60)}m`;
-}
+const PAGE_TABS: { id: PageTab; label: string }[] = [
+  { id: "status", label: "Status" },
+  { id: "settings", label: "Settings" },
+];
 
 function mono(value: string | null): ReactNode {
   return value ? (
@@ -188,6 +150,12 @@ const CARD_PROMPT_COLUMNS: AdminTableColumn<FlywheelCardPromptGroup>[] = [
 
 export default function IncubatorPage() {
   const { pairs, pair, setPair, error: pairError } = useAdminPair();
+  const [tab, setTab] = useState<PageTab>("status");
+  // Lifted out of the Settings tab so the Status auto-refresh can stand down
+  // while a form is dirty — a reload mid-edit would be the one way to lose
+  // typed values.
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [everVisitedSettings, setEverVisitedSettings] = useState(false);
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [board, setBoard] = useState<FlywheelScoreboard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -216,22 +184,42 @@ export default function IncubatorPage() {
     void load();
   }, [load]);
 
+  // The view is a deep link (?tab=settings). Read after mount, like the pair:
+  // this page is prerendered, so reading location during render would
+  // hydrate-mismatch.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "settings")
+      setTab("settings");
+  }, []);
+
+  const settingsVisited = tab === "settings" || everVisitedSettings;
+
+  const selectTab = useCallback((next: PageTab) => {
+    setTab(next);
+    if (next === "settings") setEverVisitedSettings(true);
+    const url = new URL(window.location.href);
+    if (next === "status") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    // replaceState, not push: switching views isn't a navigation to go back
+    // through, and the ?pair= deep link rides along untouched.
+    window.history.replaceState(null, "", url);
+  }, []);
+
   // Auto-refresh while visible. The interval keeps running when the tab is
   // hidden but skips the fetch; coming back refreshes immediately, so a tab
-  // left open overnight isn't showing last night's numbers.
+  // left open overnight isn't showing last night's numbers. An unsaved edit on
+  // the Settings tab holds every refresh, including the one on re-focus.
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, REFRESH_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !settingsDirty) void load();
     };
-    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(refresh, REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [load]);
+  }, [load, settingsDirty]);
 
   // Relative timestamps ("12 min ago") need their own slow clock.
   useEffect(() => {
@@ -253,9 +241,47 @@ export default function IncubatorPage() {
         The quality flywheel: a small tick every couple of hours tops up the
         review queue and advances experiments, and your verdicts are the ground
         truth it learns from. Pausing lives on the Mac (
-        <code>make flywheel-pause</code>) — this page is the readout.
+        <code>make flywheel-pause</code>) — this page is the readout, and{" "}
+        <strong>Settings</strong> holds the dials the tick reads.
       </p>
 
+      <nav className="setting-tabs" aria-label="Incubator views">
+        {PAGE_TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`setting-tab${item.id === tab ? " active" : ""}`}
+            aria-current={item.id === tab ? "page" : undefined}
+            onClick={() => selectTab(item.id)}
+          >
+            {item.label}
+            {item.id === "settings" && settingsDirty && (
+              <span className="setting-tab-dot" aria-label="unsaved changes" />
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {/* Mounted on first visit and kept mounted, hidden: a half-finished edit
+          must survive a look at the Status tab, and the config GET shouldn't
+          be paid for by visitors who never open Settings. */}
+      {settingsVisited && (
+        <div hidden={tab !== "settings"}>
+          <IncubatorSettings
+            pairs={pairs}
+            tick={tick}
+            state={state}
+            now={now}
+            onDirtyChange={setSettingsDirty}
+          />
+        </div>
+      )}
+
+      {/* Status: the dashboard exactly as it was, down to its indentation —
+          the tab only gates it, so the diff stays reviewable and every deep
+          link out of it (?pair=, the review queues) still lands where it did. */}
+      {tab === "status" && (
+      <>
       <div className="incubator-toolbar">
         <select
           className="admin-input"
@@ -365,6 +391,8 @@ export default function IncubatorPage() {
             />
           </div>
         </>
+      )}
+      </>
       )}
     </>
   );

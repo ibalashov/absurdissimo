@@ -510,3 +510,97 @@
     height: 115px;
   }
 }
+
+/* ---- Settings tab (VocabCards #727) ----
+   The dial rows themselves reuse the generation Settings page's field/label/
+   badge styles (settings.css, imported by the incubator layout) so the two
+   settings surfaces read as one. Only what's new here is styled below. */
+
+/* Unsaved edit on a row, distinct from the Overridden badge (which is about
+   what the server currently stores). */
+.setting-badge.modified {
+  background: color-mix(in srgb, var(--verdict-unsure) 22%, transparent);
+  color: var(--verdict-unsure);
+}
+
+.flywheel-number {
+  max-width: 9rem;
+}
+
+/* The range/default line sits between the input and its description: the
+   numbers the server will accept, in the server's own units. */
+.flywheel-range {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+
+.setting-field .admin-input[aria-invalid="true"] {
+  border-color: var(--verdict-reject);
+}
+
+.flywheel-notice {
+  margin: 0.6rem 0 0;
+  color: var(--verdict-approve);
+  font-size: 0.85rem;
+}
+
+.flywheel-readonly {
+  margin-top: 1.5rem;
+}
+
+.flywheel-readonly-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.flywheel-readonly-head h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.flywheel-readonly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1.1rem;
+  margin: 0;
+}
+
+.flywheel-readonly-grid dt {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 0.35rem;
+}
+
+.flywheel-readonly-grid dd {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.flywheel-readonly-grid code {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+.flywheel-readonly-grid a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.flywheel-readonly-grid a:hover {
+  text-decoration: underline;
+}
+
+.flywheel-readonly-flag {
+  color: var(--verdict-unsure);
+}
