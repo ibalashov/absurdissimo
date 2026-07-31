@@ -49,6 +49,7 @@ const TAB_FIELDS: Record<TabId, RuntimeSettingField[]> = {
     "default_absurdity_level",
     "prompt_version",
     "fast_path_on_miss",
+    "hourly_card_limit",
   ],
   word_info: ["word_info_model", "word_info_reasoning_effort"],
   keyword: [
@@ -467,6 +468,36 @@ export default function SettingsPage() {
                 usable, and propose keywords in the background. Off: run the
                 keyword and scene calls inline (slower, higher quality
                 selection).
+              </p>
+            </div>
+
+            <div className="setting-field">
+              <label
+                className="setting-label"
+                htmlFor="setting-hourly_card_limit"
+              >
+                Hourly card limit
+                {fieldStatus("hourly_card_limit")}
+              </label>
+              <input
+                id="setting-hourly_card_limit"
+                className="admin-input setting-version"
+                type="number"
+                min={1}
+                max={10000}
+                value={form.hourly_card_limit}
+                onChange={(e) =>
+                  set(
+                    "hourly_card_limit",
+                    Math.min(10000, Math.max(1, Number(e.target.value) || 1)),
+                  )
+                }
+              />
+              <p className="admin-pane-hint">
+                Cards each device may generate per hour (1&ndash;10,000) before
+                lookups get a 429 until the top of the hour. Applies
+                immediately to the running counters; the app&rsquo;s usage
+                screen reports this live value.
               </p>
             </div>
 
