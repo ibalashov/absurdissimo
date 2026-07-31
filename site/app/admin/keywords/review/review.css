@@ -38,6 +38,48 @@
   vertical-align: 0.5rem;
 }
 
+/* Write-your-own keyword (VocabCards #733). */
+.review-compose {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
+
+.review-compose-input {
+  flex: 1 1 16rem;
+  max-width: 22rem;
+  font-size: 1.15rem;
+  text-align: center;
+}
+
+.review-compose-open {
+  background: none;
+  border: 1px dashed var(--admin-border, #333);
+  border-radius: 8px;
+  padding: 0.35rem 0.8rem;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.review-mine {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.review-mine-chip {
+  border: 1px solid #7dc87d;
+  border-radius: 999px;
+  padding: 0.15rem 0.7rem;
+  font-weight: 650;
+}
+
 .review-hints {
   display: flex;
   gap: 1.4rem;
@@ -45,7 +87,10 @@
   flex-wrap: wrap;
 }
 
-.review-hints kbd {
+.review-hints kbd,
+.review-intro kbd,
+.review-compose kbd,
+.review-compose-open kbd {
   border: 1px solid currentColor;
   border-radius: 4px;
   padding: 0.05rem 0.4rem;
