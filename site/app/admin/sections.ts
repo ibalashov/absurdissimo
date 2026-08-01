@@ -47,6 +47,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       "Fast keyboard triage of generated cards: approve, don't know, reject with a reason tag.",
   },
   {
+    title: "Image review",
+    href: "/admin/images/review",
+    description:
+      "Grid of unvetted card images: bulk-select the bad ones and regenerate them in one click.",
+  },
+  {
     title: "Keywords seed",
     href: "/admin/keywords-seed",
     description:

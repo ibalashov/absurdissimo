@@ -1,9 +1,9 @@
 "use client";
 
-// Tab strip shared by the two review queues (VocabCards #707). The review
-// panel is one workflow with two surfaces — keyword candidates and scenes —
-// so each page renders this strip and the pair carries across the switch.
-// Styling reuses the existing .pack-tabs / .pack-tab chrome.
+// Tab strip shared by the review queues (VocabCards #707, #740). The review
+// panel is one workflow with three surfaces — keyword candidates, scenes and
+// images — so each page renders this strip and the pair carries across the
+// switch. Styling reuses the existing .pack-tabs / .pack-tab chrome.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,6 +11,7 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { href: "/admin/keywords/review", label: "Keywords" },
   { href: "/admin/scenes/review", label: "Scenes" },
+  { href: "/admin/images/review", label: "Images" },
 ];
 
 export default function ReviewTabs({ pair }: { pair?: string }) {
