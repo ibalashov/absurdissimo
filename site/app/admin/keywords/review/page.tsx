@@ -45,9 +45,19 @@ const serveOrder = (a: AdminKeyword, b: AdminKeyword) =>
   || (a.rank ?? 0) - (b.rank ?? 0)
   || a.created_at.localeCompare(b.created_at);
 
-const checkFailed = (value: AdminKeyword["check_verdict"]) =>
-  value === false || (typeof value === "string" &&
-    ["reject", "rejected", "fail", "failed", "false"].includes(value.toLowerCase()));
+// The server stores check_verdict only when a check knocks the candidate out
+// ("rejected by keyword_check…", the review-stats sink); null means passed.
+// Any value at all therefore means: not serving and not in the review queue.
+const checkFailed = (value: AdminKeyword["check_verdict"]) => value !== null;
+
+// The review queue's server order: by word, ranked rows first, then rank,
+// then age. Refills must splice stragglers (candidates generated after an
+// earlier fetch) into place — appending them would visit words out of order
+// and leave the current word's tail for much later.
+const queueOrder = (a: ReviewQueueItem, b: ReviewQueueItem) =>
+  (a.word < b.word ? -1 : a.word > b.word ? 1 : 0)
+  || Number(a.rank === null) - Number(b.rank === null)
+  || (a.rank ?? 0) - (b.rank ?? 0);
 
 interface Done {
   item: ReviewQueueItem;
@@ -82,9 +92,17 @@ export default function KeywordReviewPage() {
       const data = await fetchKeywordReviewQueue(pair, BATCH);
       setRemaining(data.remaining);
       const fresh = data.items.filter((item) => !seen.current.has(item.id));
-      setQueue((current) => (reset || current === null ? fresh
-        : [...current, ...fresh.filter((item) =>
-            !current.some((queued) => queued.id === item.id))]));
+      setQueue((current) => {
+        if (reset || current === null || current.length === 0) {
+          return fresh.sort(queueOrder);
+        }
+        // Pin the card on screen — a refill must never swap it mid-look —
+        // and sort everything behind it into server order.
+        const [head, ...rest] = current;
+        const tail = [...rest, ...fresh.filter((item) => item.id !== head.id
+          && !rest.some((queued) => queued.id === item.id))];
+        return [head, ...tail.sort(queueOrder)];
+      });
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -137,6 +155,7 @@ export default function KeywordReviewPage() {
 
   const current = queue?.[0] ?? null;
   const word = current?.word ?? null;
+  const queuedIds = new Set((queue ?? []).map((item) => item.id));
 
   useEffect(() => {
     setSiblings(null);
@@ -316,6 +335,11 @@ export default function KeywordReviewPage() {
         {siblings.map((row) => {
           const done = history.find((d) => d.item.id === row.id);
           const status = done ? STATUS_BY_VERDICT[done.verdict] : row.status;
+          // A check-passed candidate that isn't in the queue was already
+          // judged in an earlier session (an "unsure" keeps it a candidate) —
+          // mark it, or the queue looks like it skips panel rows.
+          const offQueue = !done && status === "candidate"
+            && row.check_verdict === null && !queuedIds.has(row.id);
           return <li key={row.id}
             className={`review-side-row${row.id === current.id ? " current" : ""}`}>
             <span className="review-side-keyword" lang="ru">
@@ -332,6 +356,10 @@ export default function KeywordReviewPage() {
               {checkFailed(row.check_verdict) &&
                 <span className="review-side-check"
                   title={`auto-check: ${String(row.check_verdict)}`}>auto ✗</span>}
+              {offQueue &&
+                <span className="admin-muted"
+                  title="judged in an earlier session (don’t-know keeps it a candidate) — not in the queue">
+                  seen</span>}
               <span className={`word-info-status ${status}`}>{status}</span>
               {done && <span className="review-side-fresh"
                 title="verdict from this session">●</span>}
