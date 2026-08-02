@@ -214,7 +214,7 @@
   font-size: 0.78rem;
 }
 
-/* ---- Last-verdict strip (undo + optional tag for "don't know") ---- */
+/* ---- Last-verdict strip (undo + optional tag for "unclear") ---- */
 
 .scene-last {
   display: flex;

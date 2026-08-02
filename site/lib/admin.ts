@@ -298,6 +298,9 @@ export interface ReviewQueueItem {
   accent?: string | null;
   definition: string | null;
   emoji: string | null;
+  // Second pass (VocabCards#749): the last verdict was "unclear", so the row
+  // came back at the queue tail. Absent on older server payloads.
+  revisit?: boolean;
 }
 
 export type ReviewVerdict = "approve" | "unsure" | "reject";
@@ -334,7 +337,7 @@ export function addManualKeyword(values: {
 
 // ---- Scene (card) review queue (VocabCards #706/#707) ----------------------
 // Same verdict vocabulary as keywords, plus a reason tag: required on reject,
-// optional on "don't know", forbidden on approve (the server enforces all
+// optional on "unclear", forbidden on approve (the server enforces all
 // three, so the UI must not send a reason with an approve).
 
 export interface CardReviewQueueItem {
