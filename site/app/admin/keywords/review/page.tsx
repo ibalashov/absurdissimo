@@ -6,8 +6,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  addManualKeyword, fetchKeywordReviewQueue, postKeywordReview,
-  type ReviewQueueItem, type ReviewVerdict,
+  addManualKeyword, fetchAdminKeywords, fetchKeywordReviewQueue,
+  postKeywordReview,
+  type AdminKeyword, type KeywordStatus, type ReviewQueueItem,
+  type ReviewVerdict,
 } from "@/lib/admin";
 import { languageFlag, languageName } from "@/lib/api";
 import { useAdminPair } from "@/lib/useAdminPair";
@@ -27,6 +29,25 @@ const UNDO_CODES = new Set(["KeyZ", "ArrowLeft"]);
 const COMPOSE_CODES = new Set(["Enter", "NumpadEnter"]);
 const REFILL_BELOW = 20;
 const BATCH = 100;
+
+// What a verdict does to the row's stored status — the server's REVIEW_STATUS
+// mapping, mirrored so the side panel reflects this session's verdicts without
+// refetching.
+const STATUS_BY_VERDICT: Record<ReviewVerdict, KeywordStatus> = {
+  approve: "verified", unsure: "candidate", reject: "rejected",
+};
+
+// The order keywords serve in: verified first, then rank (unranked last),
+// then age.
+const serveOrder = (a: AdminKeyword, b: AdminKeyword) =>
+  Number(a.status !== "verified") - Number(b.status !== "verified")
+  || Number(a.rank === null) - Number(b.rank === null)
+  || (a.rank ?? 0) - (b.rank ?? 0)
+  || a.created_at.localeCompare(b.created_at);
+
+const checkFailed = (value: AdminKeyword["check_verdict"]) =>
+  value === false || (typeof value === "string" &&
+    ["reject", "rejected", "fail", "failed", "false"].includes(value.toLowerCase()));
 
 interface Done {
   item: ReviewQueueItem;
@@ -48,6 +69,11 @@ export default function KeywordReviewPage() {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [mine, setMine] = useState<Record<string, string[]>>({});
+  // Side panel: every keyword stored for the word on screen, any status.
+  // Fetched once per word; this session's verdicts are overlaid at render
+  // time from `history`, so judging through a word's candidates updates the
+  // panel instantly and undo reverts it.
+  const [siblings, setSiblings] = useState<AdminKeyword[] | null>(null);
 
   const load = useCallback(async (reset: boolean) => {
     if (!pair || loading.current) return;
@@ -110,6 +136,26 @@ export default function KeywordReviewPage() {
   }, []);
 
   const current = queue?.[0] ?? null;
+  const word = current?.word ?? null;
+
+  useEffect(() => {
+    setSiblings(null);
+    if (!word || !pair) return;
+    let cancelled = false;
+    // The admin listing's q is a substring match over word and keyword, so
+    // filter to the exact word; one word carries well under a page of rows.
+    fetchAdminKeywords({ pair, status: "all", q: word, page_size: 200 })
+      .then((data) => {
+        if (cancelled) return;
+        setSiblings(data.items.filter((row) => row.word === word).sort(serveOrder));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSiblings([]);
+        setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => { cancelled = true; };
+  }, [word, pair]);
 
   // Save the typed keyword for the word on screen. The server stores it
   // verified at rank 0 with a human origin, so it needs no verdict — and if it
@@ -126,6 +172,9 @@ export default function KeywordReviewPage() {
         ...m,
         [word]: [...(m[word] ?? []).filter((k) => k !== row.keyword), row.keyword],
       }));
+      // Verified at rank 0, so it serves first — prepend in the side panel.
+      setSiblings((s) => (s && row.word === word
+        ? [row, ...s.filter((r) => r.id !== row.id)] : s));
       if (queue?.some((item) => item.id === row.id)) {
         seen.current.add(row.id);
         setQueue((q) => (q ? q.filter((item) => item.id !== row.id) : q));
@@ -196,7 +245,8 @@ export default function KeywordReviewPage() {
       <p className="admin-muted">Session: {tally.approve} approved,
         {" "}{tally.unsure} don&rsquo;t know, {tally.reject} rejected.</p>
     </div>}
-    {current && <div className="review-card" key={current.id}>
+    {current && <div className="review-layout">
+    <div className="review-card" key={current.id}>
       <div className="review-word">
         <span className="review-emoji">{current.emoji ?? ""}</span>
         <span className="review-headword">{current.word}</span>
@@ -255,6 +305,41 @@ export default function KeywordReviewPage() {
         onClick={() => setComposing(true)}>
         <kbd>⏎</kbd> write your own keyword
       </button>}
+    </div>
+    <aside className="review-side" aria-label={`All keywords for ${current.word}`}>
+      <h2 className="review-side-title">All keywords
+        {" · "}<span className="review-side-word">{current.word}</span></h2>
+      {siblings === null && <p className="admin-muted">Loading…</p>}
+      {siblings !== null && siblings.length === 0 &&
+        <p className="admin-muted">Nothing stored for this word.</p>}
+      {siblings !== null && siblings.length > 0 && <ul className="review-side-list">
+        {siblings.map((row) => {
+          const done = history.find((d) => d.item.id === row.id);
+          const status = done ? STATUS_BY_VERDICT[done.verdict] : row.status;
+          return <li key={row.id}
+            className={`review-side-row${row.id === current.id ? " current" : ""}`}>
+            <span className="review-side-keyword" lang="ru">
+              {row.keyword}
+              {row.origin === "human" && <span title="written by you"> ✍️</span>}
+            </span>
+            <span className="review-side-meta">
+              {row.rank !== null &&
+                <span className="admin-muted" title="serve rank">#{row.rank}</span>}
+              {row.used_in_cards > 0 &&
+                <span className="admin-muted"
+                  title={`used in ${row.used_in_cards} card${row.used_in_cards === 1 ? "" : "s"}`}>
+                  ▦ {row.used_in_cards}</span>}
+              {checkFailed(row.check_verdict) &&
+                <span className="review-side-check"
+                  title={`auto-check: ${String(row.check_verdict)}`}>auto ✗</span>}
+              <span className={`word-info-status ${status}`}>{status}</span>
+              {done && <span className="review-side-fresh"
+                title="verdict from this session">●</span>}
+            </span>
+          </li>;
+        })}
+      </ul>}
+    </aside>
     </div>}
     <div className="review-hints admin-muted">
       <span><kbd>A</kbd> <kbd>↑</kbd> approve</span>
