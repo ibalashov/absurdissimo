@@ -421,6 +421,11 @@ export interface ImageReviewQueueItem {
   image_url: string | null;
   image_status: ImageStatus;
   created_at: string;
+  // Community vote standing (VocabCards #744). Net-negative cards are never
+  // served, so the review screen grays their image out and won't regenerate it.
+  vote_score: number;
+  upvotes: number;
+  downvotes: number;
 }
 
 export interface ImageReviewQueuePage {

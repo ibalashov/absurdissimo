@@ -39,6 +39,12 @@ interface Tile extends ImageReviewQueueItem {
   note?: string | null;
 }
 
+// Net-downvoted cards are never served (the serve path requires score ≥ 0), so
+// their image is unused: shown grayscale and kept out of the regenerate
+// selection — no render is ever spent on it (VocabCards #745). It still gets
+// approved with the rest of the screen so it leaves the queue.
+const unserved = (tile: Tile) => tile.vote_score < 0;
+
 export default function ImageReviewPage() {
   const { pairs, pair, setPair, error: pairError } = useAdminPair();
   const [tiles, setTiles] = useState<Tile[] | null>(null);
@@ -155,7 +161,7 @@ export default function ImageReviewPage() {
   const settle = useCallback(async () => {
     const screen = tiles ?? [];
     const regenerate = screen
-      .filter((tile) => selected.has(tile.id) && !tile.regenerating)
+      .filter((tile) => selected.has(tile.id) && !tile.regenerating && !unserved(tile))
       .map((tile) => tile.id);
     const approve = screen
       .filter((tile) => !selected.has(tile.id) && !tile.regenerating)
@@ -212,7 +218,10 @@ export default function ImageReviewPage() {
 
   const screen = tiles ?? [];
   const actionable = screen.filter((tile) => !tile.regenerating);
-  const selectedCount = actionable.filter((tile) => selected.has(tile.id)).length;
+  // Only served cards can be marked for regeneration; unserved ones are
+  // approve-only passengers.
+  const selectable = actionable.filter((tile) => !unserved(tile));
+  const selectedCount = selectable.filter((tile) => selected.has(tile.id)).length;
   const approveCount = actionable.length - selectedCount;
 
   const actionLabel =
@@ -230,7 +239,9 @@ export default function ImageReviewPage() {
         tile whose <strong>image</strong> is bad, then settle the screen in one
         click: the selected ones are regenerated in place, the rest are approved
         and leave. Regenerating tiles come back with a fresh image for another
-        look.
+        look. Grayscale tiles are net-downvoted — those cards are never served,
+        so their images can&rsquo;t be selected for regeneration and just leave
+        with the approvals.
       </p>
 
       <ReviewTabs pair={pair} />
@@ -255,8 +266,8 @@ export default function ImageReviewPage() {
         <button
           className="admin-btn"
           type="button"
-          onClick={() => setSelected(new Set(actionable.map((tile) => tile.id)))}
-          disabled={!actionable.length || selectedCount === actionable.length}
+          onClick={() => setSelected(new Set(selectable.map((tile) => tile.id)))}
+          disabled={!selectable.length || selectedCount === selectable.length}
         >
           Select all
         </button>
@@ -305,21 +316,29 @@ export default function ImageReviewPage() {
           {screen.map((tile) => {
             const isSelected = selected.has(tile.id);
             const isExpanded = expanded.has(tile.id);
+            const isUnserved = unserved(tile);
+            const locked = tile.regenerating || isUnserved;
             return (
               <div
                 key={tile.id}
                 role="checkbox"
                 aria-checked={isSelected}
+                aria-disabled={locked || undefined}
                 aria-label={`${tile.display_word} — mark image as bad`}
                 tabIndex={0}
+                title={
+                  isUnserved
+                    ? "Net-downvoted — this card is never served, so its image won't be regenerated."
+                    : undefined
+                }
                 className={`imgrev-tile${isSelected ? " selected" : ""}${
                   tile.regenerating ? " regenerating" : ""
-                }`}
-                onClick={() => !tile.regenerating && toggle(tile.id)}
+                }${isUnserved ? " unserved" : ""}`}
+                onClick={() => !locked && toggle(tile.id)}
                 onKeyDown={(event) => {
                   if (event.key !== " " && event.key !== "Enter") return;
                   event.preventDefault();
-                  if (!tile.regenerating) toggle(tile.id);
+                  if (!locked) toggle(tile.id);
                 }}
               >
                 {/* Fixed media box: a 404'd image (CardImage renders null)
@@ -342,6 +361,14 @@ export default function ImageReviewPage() {
                   )}
                   {isSelected && !tile.regenerating && (
                     <span className="imgrev-badge">✗ bad</span>
+                  )}
+                  {(tile.upvotes > 0 || tile.downvotes > 0) && (
+                    <span
+                      className={`imgrev-votes${isUnserved ? " negative" : ""}`}
+                      aria-label={`${tile.upvotes} upvotes, ${tile.downvotes} downvotes`}
+                    >
+                      ▲{tile.upvotes} ▼{tile.downvotes}
+                    </span>
                   )}
                 </div>
                 <div className="imgrev-body">

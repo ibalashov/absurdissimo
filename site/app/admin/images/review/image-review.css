@@ -85,6 +85,39 @@
   font-weight: 650;
 }
 
+/* Community up/down tally (VocabCards #745). */
+.imgrev-votes {
+  position: absolute;
+  bottom: 0.4rem;
+  left: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.imgrev-votes.negative {
+  background: #e0574f;
+}
+
+/* Net-downvoted card: never served, so its image is unused — shown grayscale
+   and not selectable for regeneration. */
+.imgrev-tile.unserved {
+  cursor: default;
+}
+
+.imgrev-tile.unserved:hover {
+  border-color: var(--border);
+}
+
+.imgrev-tile.unserved .imgrev-image {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+
 .imgrev-spinner {
   position: absolute;
   inset: 0;
