@@ -18,14 +18,16 @@ import "./review.css";
 
 // Enter opens the write-your-own composer (VocabCards #733) instead of
 // approving; approve keeps A / 1 / Up, so no verdict lost a shortcut.
+// Left/right are pure navigation: back through history, forward again
+// re-applying the verdicts you gave — never a verdict themselves.
 const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyA: "approve", Digit1: "approve", Numpad1: "approve", ArrowUp: "approve",
-  KeyS: "unsure", Digit2: "unsure", Numpad2: "unsure",
-  Space: "unsure", ArrowRight: "unsure",
+  KeyS: "unsure", Digit2: "unsure", Numpad2: "unsure", Space: "unsure",
   KeyD: "reject", Digit3: "reject", Numpad3: "reject",
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
 const UNDO_CODES = new Set(["KeyZ", "ArrowLeft"]);
+const REDO_CODES = new Set(["ArrowRight"]);
 const COMPOSE_CODES = new Set(["Enter", "NumpadEnter"]);
 const REFILL_BELOW = 20;
 const BATCH = 100;
@@ -84,6 +86,9 @@ export default function KeywordReviewPage() {
   // time from `history`, so judging through a word's candidates updates the
   // panel instantly and undo reverts it.
   const [siblings, setSiblings] = useState<AdminKeyword[] | null>(null);
+  // Cards stepped back over with ←; → walks forward again re-applying their
+  // verdicts. Any fresh verdict forks history and drops the redo trail.
+  const redoStack = useRef<Done[]>([]);
 
   const load = useCallback(async (reset: boolean) => {
     if (!pair || loading.current) return;
@@ -119,11 +124,13 @@ export default function KeywordReviewPage() {
     setMine({});
     setComposing(false);
     setDraft("");
+    redoStack.current = [];
     void load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pair]);
 
-  const judge = useCallback((verdict: ReviewVerdict) => {
+  const judge = useCallback((verdict: ReviewVerdict, viaRedo = false) => {
+    if (!viaRedo) redoStack.current = [];
     setQueue((current) => {
       if (!current || current.length === 0) return current;
       const [item, ...rest] = current;
@@ -146,12 +153,27 @@ export default function KeywordReviewPage() {
     setHistory((h) => {
       if (h.length === 0) return h;
       const last = h[h.length - 1];
+      // id-guarded: StrictMode re-runs this updater, and a double push would
+      // make one → silently swallow a press.
+      if (redoStack.current[redoStack.current.length - 1]?.item.id !== last.item.id) {
+        redoStack.current = [...redoStack.current, last];
+      }
       setTally((t) => ({ ...t, [last.verdict]: t[last.verdict] - 1 }));
       setRemaining((n) => n + 1);
       setQueue((q) => (q ? [last.item, ...q] : [last.item]));
       return h.slice(0, -1);
     });
   }, []);
+
+  // → forward: re-judge the card ← stepped back to, with the verdict it had.
+  // Only meaningful right after undo — the head must still be that card
+  // (a manual save could have consumed it), otherwise the trail is stale.
+  const redo = useCallback(() => {
+    const next = redoStack.current[redoStack.current.length - 1];
+    if (!next || queue?.[0]?.id !== next.item.id) return;
+    redoStack.current = redoStack.current.slice(0, -1);
+    judge(next.verdict, true);
+  }, [queue, judge]);
 
   const current = queue?.[0] ?? null;
   const word = current?.word ?? null;
@@ -224,6 +246,9 @@ export default function KeywordReviewPage() {
       } else if (UNDO_CODES.has(event.code)) {
         event.preventDefault();
         undo();
+      } else if (REDO_CODES.has(event.code)) {
+        event.preventDefault();
+        redo();
       } else if (COMPOSE_CODES.has(event.code) && current) {
         event.preventDefault();
         setComposing(true);
@@ -231,7 +256,7 @@ export default function KeywordReviewPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [composing, current, judge, undo]);
+  }, [composing, current, judge, undo, redo]);
   return <section className="admin-section">
     <h1>Keyword review</h1>
     <p className="admin-muted review-intro">One candidate at a time — keyboard only. Verdicts
@@ -371,9 +396,10 @@ export default function KeywordReviewPage() {
     </div>}
     <div className="review-hints admin-muted">
       <span><kbd>A</kbd> <kbd>↑</kbd> approve</span>
-      <span><kbd>S</kbd> <kbd>␣</kbd> <kbd>→</kbd> don&rsquo;t know</span>
+      <span><kbd>S</kbd> <kbd>␣</kbd> don&rsquo;t know</span>
       <span><kbd>D</kbd> <kbd>⌫</kbd> <kbd>↓</kbd> reject</span>
-      <span><kbd>Z</kbd> <kbd>←</kbd> undo</span>
+      <span><kbd>Z</kbd> <kbd>←</kbd> back</span>
+      <span><kbd>→</kbd> forward</span>
       <span><kbd>⏎</kbd> write your own</span>
       <span className="review-hints-alt">(or 1 / 2 / 3 — physical keys, any layout)</span>
     </div>

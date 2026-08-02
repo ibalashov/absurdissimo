@@ -26,15 +26,17 @@ import MnemonicText from "@/components/MnemonicText";
 import ReviewTabs from "../../ReviewTabs";
 import "./scene-review.css";
 
+// Left/right are pure navigation: back through history, forward again
+// re-applying the verdicts you gave — never a verdict themselves.
 const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyA: "approve", Digit1: "approve", Numpad1: "approve",
   Enter: "approve", NumpadEnter: "approve", ArrowUp: "approve",
-  KeyS: "unsure", Digit2: "unsure", Numpad2: "unsure",
-  Space: "unsure", ArrowRight: "unsure",
+  KeyS: "unsure", Digit2: "unsure", Numpad2: "unsure", Space: "unsure",
   KeyD: "reject", Digit3: "reject", Numpad3: "reject",
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
 const UNDO_CODES = new Set(["KeyZ", "ArrowLeft"]);
+const REDO_CODES = new Set(["ArrowRight"]);
 
 // Reason shortcuts: a mnemonic letter each, plus 1..5 while the picker owns
 // the keyboard (digits are verdicts everywhere else).
@@ -101,6 +103,10 @@ export default function SceneReviewPage() {
   // outside the updater.
   const queueRef = useRef<CardReviewQueueItem[] | null>(null);
   const historyRef = useRef<Done[]>([]);
+  // Cards stepped back over with ←; → walks forward again re-applying their
+  // verdicts (a redone reject carries its reason, so no picker reopens). Any
+  // fresh verdict forks history and drops the redo trail.
+  const redoStack = useRef<Done[]>([]);
 
   // Fetches until it finds cards this session hasn't queued yet: rows leave
   // the server-side queue only once judged, so an already-queued page 1 means
@@ -145,6 +151,7 @@ export default function SceneReviewPage() {
     page.current = 1;
     queueRef.current = null;
     historyRef.current = [];
+    redoStack.current = [];
     setQueue(null);
     setHistory([]);
     setPending(null);
@@ -161,9 +168,10 @@ export default function SceneReviewPage() {
   }, [history]);
 
   const submit = useCallback(
-    (verdict: ReviewVerdict, reason: CardReviewReason | null) => {
+    (verdict: ReviewVerdict, reason: CardReviewReason | null, viaRedo = false) => {
       const item = queueRef.current?.[0];
       if (!item) return;
+      if (!viaRedo) redoStack.current = [];
       setPending(null);
       seen.current.add(item.id);
       const rest = (queueRef.current ?? []).slice(1);
@@ -222,6 +230,7 @@ export default function SceneReviewPage() {
   const undo = useCallback(() => {
     const done = historyRef.current[historyRef.current.length - 1];
     if (!done) return;
+    redoStack.current = [...redoStack.current, done];
     setPending(null);
     seen.current.delete(done.item.id);
     setHistory((h) => h.slice(0, -1));
@@ -229,6 +238,16 @@ export default function SceneReviewPage() {
     setRemaining((n) => n + 1);
     setQueue((q) => (q ? [done.item, ...q] : [done.item]));
   }, []);
+
+  // → forward: re-judge the card ← stepped back to, with the verdict (and
+  // reason) it had. Only meaningful right after undo — the head must still be
+  // that card, otherwise the trail is stale.
+  const redo = useCallback(() => {
+    const next = redoStack.current[redoStack.current.length - 1];
+    if (!next || queueRef.current?.[0]?.id !== next.item.id) return;
+    redoStack.current = redoStack.current.slice(0, -1);
+    submit(next.verdict, next.reason, true);
+  }, [submit]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -254,6 +273,9 @@ export default function SceneReviewPage() {
       } else if (UNDO_CODES.has(event.code)) {
         event.preventDefault();
         undo();
+      } else if (REDO_CODES.has(event.code)) {
+        event.preventDefault();
+        redo();
       } else if (REASON_BY_CODE[event.code] && event.code.startsWith("Key")) {
         // Letter keys with no verdict pending tag the previous "don't know".
         event.preventDefault();
@@ -262,7 +284,7 @@ export default function SceneReviewPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [judge, undo, submit, tagLast, pending]);
+  }, [judge, undo, redo, submit, tagLast, pending]);
 
   const current = queue?.[0] ?? null;
 
@@ -408,7 +430,7 @@ export default function SceneReviewPage() {
           >
             <span className="scene-btn-label">Don&rsquo;t know</span>
             <span className="scene-btn-keys">
-              <kbd>S</kbd> <kbd>␣</kbd> <kbd>→</kbd>
+              <kbd>S</kbd> <kbd>␣</kbd>
             </span>
           </button>
           <button
@@ -484,7 +506,10 @@ export default function SceneReviewPage() {
 
       <div className="review-hints admin-muted">
         <span>
-          <kbd>Z</kbd> <kbd>←</kbd> undo puts the card back
+          <kbd>Z</kbd> <kbd>←</kbd> back puts the card back
+        </span>
+        <span>
+          <kbd>→</kbd> forward re-applies your verdict
         </span>
         <span className="review-hints-alt">
           (1 / 2 / 3 judge, 1–5 pick a reason — physical keys, any layout)
