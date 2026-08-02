@@ -29,7 +29,7 @@ const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
 const VERDICT_LABEL: Record<ReviewVerdict, string> = {
-  approve: "approved", unsure: "don’t know", reject: "rejected",
+  approve: "approved", unsure: "unclear", reject: "rejected",
 };
 const UNDO_CODES = new Set(["KeyZ"]);
 const BACK_CODES = new Set(["ArrowLeft"]);
@@ -58,12 +58,14 @@ const serveOrder = (a: AdminKeyword, b: AdminKeyword) =>
 // Any value at all therefore means: not serving and not in the review queue.
 const checkFailed = (value: AdminKeyword["check_verdict"]) => value !== null;
 
-// The review queue's server order: by word, ranked rows first, then rank,
-// then age. Refills must splice stragglers (candidates generated after an
-// earlier fetch) into place — appending them would visit words out of order
-// and leave the current word's tail for much later.
+// The review queue's server order: unreviewed rows before unclear revisits
+// (VocabCards#749), then by word, ranked rows first, then rank, then age.
+// Refills must splice stragglers (candidates generated after an earlier
+// fetch) into place — appending them would visit words out of order and
+// leave the current word's tail for much later.
 const queueOrder = (a: ReviewQueueItem, b: ReviewQueueItem) =>
-  (a.word < b.word ? -1 : a.word > b.word ? 1 : 0)
+  Number(a.revisit ?? false) - Number(b.revisit ?? false)
+  || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0)
   || Number(a.rank === null) - Number(b.rank === null)
   || (a.rank ?? 0) - (b.rank ?? 0);
 
@@ -282,8 +284,9 @@ export default function KeywordReviewPage() {
   return <section className="admin-section">
     <h1>Keyword review</h1>
     <p className="admin-muted review-intro">One candidate at a time — keyboard only. Verdicts
-      save instantly; <strong>don&rsquo;t know</strong> leaves the keyword serving
-      as a candidate but takes it off the queue. <kbd>←</kbd>/<kbd>→</kbd> browse
+      save instantly; <strong>unclear</strong> leaves the keyword serving as a
+      candidate and sends it to the back of the queue, so it comes round again
+      once everything unreviewed is done. <kbd>←</kbd>/<kbd>→</kbd> browse
       back and forth through what you&rsquo;ve judged without changing anything —
       press a verdict key on a browsed card to re-judge it. <kbd>⏎</kbd> writes
       your own keyword for the word on screen: it serves ahead of every generated
@@ -311,7 +314,7 @@ export default function KeywordReviewPage() {
     {queue !== null && !current && <div className="review-done">
       <p>Queue empty — nothing unreviewed for this pair.</p>
       <p className="admin-muted">Session: {tally.approve} approved,
-        {" "}{tally.unsure} don&rsquo;t know, {tally.reject} rejected.</p>
+        {" "}{tally.unsure} unclear, {tally.reject} rejected.</p>
     </div>}
     {current && <div className="review-layout">
     <div className={`review-card${viewing ? " is-viewing" : ""}`} key={current.id}>
@@ -343,6 +346,9 @@ export default function KeywordReviewPage() {
       </div>
       <div className="review-rank admin-muted">
         serve rank {current.rank ?? "—"}
+        {current.revisit && <span className="review-revisit"
+          title="you marked this unclear before — it came back once the unreviewed queue ran out">
+          ↩ second look</span>}
       </div>
       {(mine[current.word] ?? []).length > 0 && <div className="review-mine">
         <span className="admin-muted">yours</span>
@@ -389,9 +395,10 @@ export default function KeywordReviewPage() {
         {siblings.map((row) => {
           const done = history.find((d) => d.item.id === row.id);
           const status = done ? STATUS_BY_VERDICT[done.verdict] : row.status;
-          // A check-passed candidate that isn't in the queue was already
-          // judged in an earlier session (an "unsure" keeps it a candidate) —
-          // mark it, or the queue looks like it skips panel rows.
+          // A check-passed candidate that isn't in the fetched queue was
+          // marked unclear in an earlier session — it'll come round at the
+          // queue tail (VocabCards#749). Mark it, or the queue looks like it
+          // skips panel rows.
           const offQueue = !done && status === "candidate"
             && row.check_verdict === null && !queuedIds.has(row.id);
           return <li key={row.id}
@@ -412,8 +419,8 @@ export default function KeywordReviewPage() {
                   title={`auto-check: ${String(row.check_verdict)}`}>auto ✗</span>}
               {offQueue &&
                 <span className="admin-muted"
-                  title="judged in an earlier session (don’t-know keeps it a candidate) — not in the queue">
-                  seen</span>}
+                  title="marked unclear in an earlier session — returns at the queue tail">
+                  unclear ↩</span>}
               <span className={`word-info-status ${status}`}>{status}</span>
               {done && <span className="review-side-fresh"
                 title="verdict from this session">●</span>}
@@ -425,7 +432,7 @@ export default function KeywordReviewPage() {
     </div>}
     <div className="review-hints admin-muted">
       <span><kbd>A</kbd> <kbd>↑</kbd> approve</span>
-      <span><kbd>S</kbd> <kbd>␣</kbd> don&rsquo;t know</span>
+      <span><kbd>S</kbd> <kbd>␣</kbd> unclear</span>
       <span><kbd>D</kbd> <kbd>⌫</kbd> <kbd>↓</kbd> reject</span>
       <span><kbd>←</kbd> <kbd>→</kbd> browse judged cards</span>
       <span><kbd>Z</kbd> undo</span>

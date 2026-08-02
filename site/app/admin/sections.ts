@@ -38,13 +38,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: "Keyword review",
     href: "/admin/keywords/review",
     description:
-      "Fast keyboard triage of keyword candidates: approve, don't know, reject.",
+      "Fast keyboard triage of keyword candidates: approve, unclear, reject.",
   },
   {
     title: "Scene review",
     href: "/admin/scenes/review",
     description:
-      "Fast keyboard triage of generated cards: approve, don't know, reject with a reason tag.",
+      "Fast keyboard triage of generated cards: approve, unclear, reject with a reason tag.",
   },
   {
     title: "Image review",

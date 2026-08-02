@@ -2,12 +2,12 @@
 
 // Scene (card) review queue (VocabCards #707, epic #702). The sibling of the
 // keyword review panel: one card at a time, rendered the way the app renders
-// it (image, word, keyword, mnemonic), judged approve / don't know / reject
+// it (image, word, keyword, mnemonic), judged approve / unclear / reject
 // with physical-key shortcuts so a Russian layout works unchanged.
 //
 // Reason tags are the point of this queue — they are what grounds the prompt
 // hypotheses — so a reject blocks on picking one (the server requires it);
-// "don't know" posts straight away and offers an optional tag afterwards, so
+// "unclear" posts straight away and offers an optional tag afterwards, so
 // the fast path stays one keystroke.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -38,7 +38,7 @@ const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
 const VERDICT_LABEL: Record<ReviewVerdict, string> = {
-  approve: "approved", unsure: "don’t know", reject: "rejected",
+  approve: "approved", unsure: "unclear", reject: "rejected",
 };
 const UNDO_CODES = new Set(["KeyZ"]);
 const BACK_CODES = new Set(["ArrowLeft"]);
@@ -258,7 +258,7 @@ export default function SceneReviewPage() {
     [rejudge, submit],
   );
 
-  // Tags the card just judged. Only offered after "don't know" (reject already
+  // Tags the card just judged. Only offered after "unclear" (reject already
   // carries one, approve may not have one at all): re-posting the same verdict
   // with a reason attaches it without disturbing the queue.
   const tagLast = useCallback((reason: CardReviewReason) => {
@@ -335,7 +335,7 @@ export default function SceneReviewPage() {
         event.preventDefault();
         goForward();
       } else if (REASON_BY_CODE[event.code] && event.code.startsWith("Key")) {
-        // Letter keys with no verdict pending tag the previous "don't know".
+        // Letter keys with no verdict pending tag the previous "unclear".
         event.preventDefault();
         tagLast(REASON_BY_CODE[event.code]);
       }
@@ -375,7 +375,7 @@ export default function SceneReviewPage() {
       <p className="admin-intro">
         One generated card at a time, as the app shows it — keyboard only.
         Verdicts save instantly. A <strong>reject</strong> needs a reason tag
-        and hides the card everywhere it serves; <strong>don&rsquo;t know</strong>{" "}
+        and hides the card everywhere it serves; <strong>unclear</strong>{" "}
         leaves it serving and just takes it off the queue.
       </p>
 
@@ -414,7 +414,7 @@ export default function SceneReviewPage() {
         <div className="review-done">
           <p>Queue empty — every card on the current scene prompt is reviewed.</p>
           <p className="admin-muted">
-            Session: {tally.approve} approved, {tally.unsure} don&rsquo;t know,{" "}
+            Session: {tally.approve} approved, {tally.unsure} unclear,{" "}
             {tally.reject} rejected.
           </p>
         </div>
@@ -495,7 +495,7 @@ export default function SceneReviewPage() {
             onClick={() => judge("unsure")}
             disabled={!!pending}
           >
-            <span className="scene-btn-label">Don&rsquo;t know</span>
+            <span className="scene-btn-label">Unclear</span>
             <span className="scene-btn-keys">
               <kbd>S</kbd> <kbd>␣</kbd>
             </span>
@@ -544,7 +544,7 @@ export default function SceneReviewPage() {
             {last.verdict === "approve"
               ? "approved"
               : last.verdict === "unsure"
-                ? "don't know"
+                ? "unclear"
                 : "rejected"}
             {last.reason ? ` · ${REASON_META[last.reason].label}` : ""}
           </span>

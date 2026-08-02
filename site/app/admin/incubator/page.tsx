@@ -79,7 +79,7 @@ function verdictColumns<Row extends FlywheelVerdictStats>(): AdminTableColumn<Ro
   },
   {
     key: "unsure",
-    label: "Don't know",
+    label: "Unclear",
     numeric: true,
     sortValue: (row) => row.unsure,
     render: (row) => integer(row.unsure),
@@ -626,7 +626,7 @@ function ThroughputPanel({
       </div>
       <div className="incubator-legend">
         <span className="approve">Approve</span>
-        <span className="unsure">Don&rsquo;t know</span>
+        <span className="unsure">Unclear</span>
         <span className="reject">Reject</span>
         <span className="admin-muted">
           {total.toLocaleString("en-US")} verdicts over {days} days · peak{" "}
@@ -692,7 +692,7 @@ function ThroughputPanel({
                   Approve
                 </th>
                 <th scope="col" className="num">
-                  Don&rsquo;t know
+                  Unclear
                 </th>
                 <th scope="col" className="num">
                   Reject
