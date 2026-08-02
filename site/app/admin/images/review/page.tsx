@@ -48,25 +48,24 @@ export default function ImageReviewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tally, setTally] = useState({ approved: 0, regenerated: 0 });
-  const loading = useRef(false);
-  // Bumped on pair change and unmount so in-flight polls drop their results
-  // instead of writing into the next screen.
+  // Bumped on pair change and unmount so in-flight loads and polls drop their
+  // results instead of writing into the next screen.
   const run = useRef(0);
 
   const load = useCallback(async () => {
-    if (!pair || loading.current) return;
-    loading.current = true;
+    if (!pair) return;
+    const token = run.current;
     try {
       const data = await adminImageReviewQueue(pair, BATCH);
+      if (run.current !== token) return;
       setTiles(data.items);
       setRemaining(data.remaining);
       setSelected(new Set());
       setExpanded(new Set());
       setError(null);
     } catch (reason) {
+      if (run.current !== token) return;
       setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      loading.current = false;
     }
   }, [pair]);
 
