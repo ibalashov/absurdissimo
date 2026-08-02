@@ -174,3 +174,18 @@
 .review-tally .bad { color: #d98c8c; }
 
 .review-done { margin: 3rem auto; text-align: center; }
+
+/* Browsing back through judged cards: the card is a read-only look at a past
+   verdict, tinted so it can't be mistaken for the live queue head. */
+.review-card.is-viewing {
+  border-style: dashed;
+  opacity: 0.92;
+}
+
+.review-viewing {
+  font-size: 0.85rem;
+  color: var(--admin-muted, #999);
+  border: 1px solid var(--admin-border, #333);
+  border-radius: 8px;
+  padding: 0.35rem 0.7rem;
+}

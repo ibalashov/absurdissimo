@@ -262,3 +262,19 @@
     width: 100%;
   }
 }
+
+/* Browsing back through judged cards: the card is a read-only look at a past
+   verdict, tinted so it can't be mistaken for the live queue head. */
+.scene-card.is-viewing {
+  border-style: dashed;
+  opacity: 0.92;
+}
+
+.review-viewing {
+  font-size: 0.85rem;
+  color: var(--admin-muted, #999);
+  border: 1px solid var(--admin-border, #333);
+  border-radius: 8px;
+  padding: 0.35rem 0.7rem;
+  margin: 0.6rem 0.6rem 0;
+}

@@ -18,16 +18,22 @@ import "./review.css";
 
 // Enter opens the write-your-own composer (VocabCards #733) instead of
 // approving; approve keeps A / 1 / Up, so no verdict lost a shortcut.
-// Left/right are pure navigation: back through history, forward again
-// re-applying the verdicts you gave — never a verdict themselves.
+// Left/right only browse: ← shows cards already judged this session (their
+// verdict displayed), → steps forward toward the live queue. Arrows never
+// post anything — a verdict key while looking back re-judges that card in
+// place. Z stays undo: revoke the last verdict and requeue the card.
 const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyA: "approve", Digit1: "approve", Numpad1: "approve", ArrowUp: "approve",
   KeyS: "unsure", Digit2: "unsure", Numpad2: "unsure", Space: "unsure",
   KeyD: "reject", Digit3: "reject", Numpad3: "reject",
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
-const UNDO_CODES = new Set(["KeyZ", "ArrowLeft"]);
-const REDO_CODES = new Set(["ArrowRight"]);
+const VERDICT_LABEL: Record<ReviewVerdict, string> = {
+  approve: "approved", unsure: "don’t know", reject: "rejected",
+};
+const UNDO_CODES = new Set(["KeyZ"]);
+const BACK_CODES = new Set(["ArrowLeft"]);
+const FORWARD_CODES = new Set(["ArrowRight"]);
 const COMPOSE_CODES = new Set(["Enter", "NumpadEnter"]);
 const REFILL_BELOW = 20;
 const BATCH = 100;
@@ -86,9 +92,9 @@ export default function KeywordReviewPage() {
   // time from `history`, so judging through a word's candidates updates the
   // panel instantly and undo reverts it.
   const [siblings, setSiblings] = useState<AdminKeyword[] | null>(null);
-  // Cards stepped back over with ←; → walks forward again re-applying their
-  // verdicts. Any fresh verdict forks history and drops the redo trail.
-  const redoStack = useRef<Done[]>([]);
+  // Browsing cursor: how many steps back into `history` the view is.
+  // 0 = the live queue head; nothing is posted or revoked by moving it.
+  const [back, setBack] = useState(0);
 
   const load = useCallback(async (reset: boolean) => {
     if (!pair || loading.current) return;
@@ -124,13 +130,12 @@ export default function KeywordReviewPage() {
     setMine({});
     setComposing(false);
     setDraft("");
-    redoStack.current = [];
+    setBack(0);
     void load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pair]);
 
-  const judge = useCallback((verdict: ReviewVerdict, viaRedo = false) => {
-    if (!viaRedo) redoStack.current = [];
+  const judge = useCallback((verdict: ReviewVerdict) => {
     setQueue((current) => {
       if (!current || current.length === 0) return current;
       const [item, ...rest] = current;
@@ -150,14 +155,10 @@ export default function KeywordReviewPage() {
   }, [load]);
 
   const undo = useCallback(() => {
+    setBack(0);
     setHistory((h) => {
       if (h.length === 0) return h;
       const last = h[h.length - 1];
-      // id-guarded: StrictMode re-runs this updater, and a double push would
-      // make one → silently swallow a press.
-      if (redoStack.current[redoStack.current.length - 1]?.item.id !== last.item.id) {
-        redoStack.current = [...redoStack.current, last];
-      }
       setTally((t) => ({ ...t, [last.verdict]: t[last.verdict] - 1 }));
       setRemaining((n) => n + 1);
       setQueue((q) => (q ? [last.item, ...q] : [last.item]));
@@ -165,17 +166,34 @@ export default function KeywordReviewPage() {
     });
   }, []);
 
-  // → forward: re-judge the card ← stepped back to, with the verdict it had.
-  // Only meaningful right after undo — the head must still be that card
-  // (a manual save could have consumed it), otherwise the trail is stale.
-  const redo = useCallback(() => {
-    const next = redoStack.current[redoStack.current.length - 1];
-    if (!next || queue?.[0]?.id !== next.item.id) return;
-    redoStack.current = redoStack.current.slice(0, -1);
-    judge(next.verdict, true);
-  }, [queue, judge]);
+  // A verdict key while browsing re-judges the viewed card in place: the
+  // stored verdict flips (re-posted; the server overwrites), tallies shift,
+  // and the view steps forward. The queue itself is untouched.
+  const rejudge = useCallback((verdict: ReviewVerdict) => {
+    const done = history[history.length - back];
+    if (!done) return;
+    const prev = done.verdict;
+    if (prev !== verdict) {
+      setHistory((h) => h.map((e) =>
+        e.item.id === done.item.id ? { ...e, verdict } : e));
+      setTally((t) => ({ ...t, [prev]: t[prev] - 1, [verdict]: t[verdict] + 1 }));
+      postKeywordReview(done.item.id, verdict).catch((err) => {
+        setError(`${done.item.keyword}: ${err instanceof Error ? err.message : err}`);
+        setHistory((h) => h.map((e) =>
+          e.item.id === done.item.id ? { ...e, verdict: prev } : e));
+        setTally((t) => ({ ...t, [prev]: t[prev] + 1, [verdict]: t[verdict] - 1 }));
+      });
+    }
+    setBack((b) => Math.max(0, b - 1));
+  }, [history, back]);
 
-  const current = queue?.[0] ?? null;
+  const goBack = useCallback(() => {
+    setBack((b) => Math.min(b + 1, history.length));
+  }, [history.length]);
+  const goForward = useCallback(() => setBack((b) => Math.max(0, b - 1)), []);
+
+  const viewing = back > 0 ? history[history.length - back] ?? null : null;
+  const current = viewing?.item ?? queue?.[0] ?? null;
   const word = current?.word ?? null;
   const queuedIds = new Set((queue ?? []).map((item) => item.id));
 
@@ -242,13 +260,17 @@ export default function KeywordReviewPage() {
       const verdict = VERDICT_BY_CODE[event.code];
       if (verdict) {
         event.preventDefault();
-        judge(verdict);
+        if (back > 0) rejudge(verdict);
+        else judge(verdict);
       } else if (UNDO_CODES.has(event.code)) {
         event.preventDefault();
         undo();
-      } else if (REDO_CODES.has(event.code)) {
+      } else if (BACK_CODES.has(event.code)) {
         event.preventDefault();
-        redo();
+        goBack();
+      } else if (FORWARD_CODES.has(event.code)) {
+        event.preventDefault();
+        goForward();
       } else if (COMPOSE_CODES.has(event.code) && current) {
         event.preventDefault();
         setComposing(true);
@@ -256,14 +278,16 @@ export default function KeywordReviewPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [composing, current, judge, undo, redo]);
+  }, [composing, current, back, judge, rejudge, undo, goBack, goForward]);
   return <section className="admin-section">
     <h1>Keyword review</h1>
     <p className="admin-muted review-intro">One candidate at a time — keyboard only. Verdicts
       save instantly; <strong>don&rsquo;t know</strong> leaves the keyword serving
-      as a candidate but takes it off the queue. <kbd>⏎</kbd> writes your own
-      keyword for the word on screen: it serves ahead of every generated one and
-      stays marked as yours.</p>
+      as a candidate but takes it off the queue. <kbd>←</kbd>/<kbd>→</kbd> browse
+      back and forth through what you&rsquo;ve judged without changing anything —
+      press a verdict key on a browsed card to re-judge it. <kbd>⏎</kbd> writes
+      your own keyword for the word on screen: it serves ahead of every generated
+      one and stays marked as yours.</p>
     <ReviewTabs pair={pair} />
     <div className="admin-toolbar">
       <select className="admin-input" aria-label="Language pair" value={pair}
@@ -290,7 +314,12 @@ export default function KeywordReviewPage() {
         {" "}{tally.unsure} don&rsquo;t know, {tally.reject} rejected.</p>
     </div>}
     {current && <div className="review-layout">
-    <div className="review-card" key={current.id}>
+    <div className={`review-card${viewing ? " is-viewing" : ""}`} key={current.id}>
+      {viewing && <div className="review-viewing">
+        {back === 1 ? "1 card back" : `${back} cards back`} · you said{" "}
+        <strong>{VERDICT_LABEL[viewing.verdict]}</strong> — a verdict key
+        changes it, <kbd>→</kbd> steps forward
+      </div>}
       <div className="review-word">
         <span className="review-emoji">{current.emoji ?? ""}</span>
         <span className="review-headword">{current.word}</span>
@@ -398,8 +427,8 @@ export default function KeywordReviewPage() {
       <span><kbd>A</kbd> <kbd>↑</kbd> approve</span>
       <span><kbd>S</kbd> <kbd>␣</kbd> don&rsquo;t know</span>
       <span><kbd>D</kbd> <kbd>⌫</kbd> <kbd>↓</kbd> reject</span>
-      <span><kbd>Z</kbd> <kbd>←</kbd> back</span>
-      <span><kbd>→</kbd> forward</span>
+      <span><kbd>←</kbd> <kbd>→</kbd> browse judged cards</span>
+      <span><kbd>Z</kbd> undo</span>
       <span><kbd>⏎</kbd> write your own</span>
       <span className="review-hints-alt">(or 1 / 2 / 3 — physical keys, any layout)</span>
     </div>
