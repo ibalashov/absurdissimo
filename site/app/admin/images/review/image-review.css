@@ -1,0 +1,165 @@
+/* Image review queue (VocabCards #740). A denser cousin of the cards gallery
+   tile wall (cards.css .cards-gallery): same square media box and body layout,
+   plus the selected-as-bad ring, the regenerating overlay, and the expandable
+   mnemonic. The toolbar, tally, and empty-state chrome are shared with the
+   other review queues. */
+
+/* `.admin-toolbar` is a bare hook (the other review pages lay their toolbar
+   out inline); this one carries three buttons, so it gets a wrapping flex row. */
+.imgrev-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+
+.imgrev-toolbar .review-tally {
+  margin-left: auto;
+}
+
+.imgrev-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.9rem;
+}
+
+.imgrev-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
+  outline-offset: 2px;
+}
+
+.imgrev-tile:hover {
+  border-color: var(--accent);
+}
+
+.imgrev-tile.selected {
+  border-color: #e0574f;
+  box-shadow: 0 0 0 2px #e0574f inset;
+}
+
+.imgrev-tile.regenerating {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.imgrev-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--surface-2);
+}
+
+.imgrev-image {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+}
+
+.imgrev-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.imgrev-badge {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #e0574f;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.imgrev-spinner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 0.8rem;
+}
+
+.imgrev-spinner-dot {
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: imgrev-spin 0.9s linear infinite;
+}
+
+@keyframes imgrev-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .imgrev-spinner-dot {
+    animation: none;
+  }
+}
+
+.imgrev-body {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.5rem 0.6rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.imgrev-word {
+  font-size: 0.95rem;
+}
+
+.imgrev-keyword {
+  color: var(--accent);
+}
+
+.imgrev-mnemonic {
+  margin: 0.1rem 0 0;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.imgrev-mnemonic.expanded {
+  display: block;
+  overflow: visible;
+}
+
+/* Nested inside the tile's click target, so it stops propagation in JS. */
+.imgrev-more {
+  justify-self: start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.imgrev-more:hover {
+  color: inherit;
+}

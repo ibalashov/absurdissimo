@@ -403,6 +403,50 @@ export function postCardReview(
   });
 }
 
+// ---- Image review queue (VocabCards #739/#740) -----------------------------
+// A separate queue from scene review: the verdict is about the concrete
+// rendered image (keyed server-side by image digest), so regenerating a card
+// repoints its image_id and the card re-enters this queue by itself. Queue
+// semantics — no page param, a refetch always returns the first N unreviewed.
+
+export interface ImageReviewQueueItem {
+  id: number;
+  word: string;
+  display_word: string;
+  keyword: string | null;
+  mnemonic: string;
+  explanation: string | null;
+  image_id: string | null;
+  // Relative server path; absolutize with adminImageUrl().
+  image_url: string | null;
+  image_status: ImageStatus;
+  created_at: string;
+}
+
+export interface ImageReviewQueuePage {
+  items: ImageReviewQueueItem[];
+  remaining: number;
+}
+
+export function adminImageReviewQueue(
+  pair: string,
+  pageSize = 24,
+): Promise<ImageReviewQueuePage> {
+  const params = new URLSearchParams({ pair, page_size: String(pageSize) });
+  return adminFetch(`/admin/images/review-queue?${params.toString()}`);
+}
+
+// One call settles a whole screen: `approve` stamps each card's current image
+// digest as good, `regenerate` stamps it rejected and kicks a fresh render in
+// the background (poll those ids with pollAdminCardImage). Either list may be
+// empty; an id in both is a 422.
+export function postAdminImageReview(body: {
+  approve: number[];
+  regenerate: number[];
+}): Promise<{ approved: number; regenerating: number }> {
+  return adminFetch("/admin/images/review", { method: "POST", json: body });
+}
+
 export function setAdminKeywordVerdict(
   id: number,
   status: "verified" | "rejected",
