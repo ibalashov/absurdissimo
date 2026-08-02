@@ -26,8 +26,10 @@ import MnemonicText from "@/components/MnemonicText";
 import ReviewTabs from "../../ReviewTabs";
 import "./scene-review.css";
 
-// Left/right are pure navigation: back through history, forward again
-// re-applying the verdicts you gave — never a verdict themselves.
+// Left/right only browse: ← shows cards already judged this session (their
+// verdict displayed), → steps forward toward the live queue. Arrows never
+// post anything — a verdict key while looking back re-judges that card in
+// place. Z stays undo: revoke the last verdict and requeue the card.
 const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyA: "approve", Digit1: "approve", Numpad1: "approve",
   Enter: "approve", NumpadEnter: "approve", ArrowUp: "approve",
@@ -35,8 +37,12 @@ const VERDICT_BY_CODE: Record<string, ReviewVerdict> = {
   KeyD: "reject", Digit3: "reject", Numpad3: "reject",
   Backspace: "reject", Delete: "reject", ArrowDown: "reject",
 };
-const UNDO_CODES = new Set(["KeyZ", "ArrowLeft"]);
-const REDO_CODES = new Set(["ArrowRight"]);
+const VERDICT_LABEL: Record<ReviewVerdict, string> = {
+  approve: "approved", unsure: "don’t know", reject: "rejected",
+};
+const UNDO_CODES = new Set(["KeyZ"]);
+const BACK_CODES = new Set(["ArrowLeft"]);
+const FORWARD_CODES = new Set(["ArrowRight"]);
 
 // Reason shortcuts: a mnemonic letter each, plus 1..5 while the picker owns
 // the keyboard (digits are verdicts everywhere else).
@@ -103,10 +109,10 @@ export default function SceneReviewPage() {
   // outside the updater.
   const queueRef = useRef<CardReviewQueueItem[] | null>(null);
   const historyRef = useRef<Done[]>([]);
-  // Cards stepped back over with ←; → walks forward again re-applying their
-  // verdicts (a redone reject carries its reason, so no picker reopens). Any
-  // fresh verdict forks history and drops the redo trail.
-  const redoStack = useRef<Done[]>([]);
+  // Browsing cursor: how many steps back into `history` the view is.
+  // 0 = the live queue head; nothing is posted or revoked by moving it.
+  const [back, setBack] = useState(0);
+  const backRef = useRef(0);
 
   // Fetches until it finds cards this session hasn't queued yet: rows leave
   // the server-side queue only once judged, so an already-queued page 1 means
@@ -151,7 +157,8 @@ export default function SceneReviewPage() {
     page.current = 1;
     queueRef.current = null;
     historyRef.current = [];
-    redoStack.current = [];
+    backRef.current = 0;
+    setBack(0);
     setQueue(null);
     setHistory([]);
     setPending(null);
@@ -166,12 +173,14 @@ export default function SceneReviewPage() {
   useEffect(() => {
     historyRef.current = history;
   }, [history]);
+  useEffect(() => {
+    backRef.current = back;
+  }, [back]);
 
   const submit = useCallback(
-    (verdict: ReviewVerdict, reason: CardReviewReason | null, viaRedo = false) => {
+    (verdict: ReviewVerdict, reason: CardReviewReason | null) => {
       const item = queueRef.current?.[0];
       if (!item) return;
-      if (!viaRedo) redoStack.current = [];
       setPending(null);
       seen.current.add(item.id);
       const rest = (queueRef.current ?? []).slice(1);
@@ -193,14 +202,60 @@ export default function SceneReviewPage() {
     [load],
   );
 
+  // A verdict key while browsing re-judges the viewed card in place: the
+  // stored verdict flips (re-posted; the server overwrites), tallies shift,
+  // and the view steps forward. The queue itself is untouched.
+  const rejudge = useCallback(
+    (verdict: ReviewVerdict, reason: CardReviewReason | null) => {
+      const done =
+        historyRef.current[historyRef.current.length - backRef.current];
+      if (!done) return;
+      setPending(null);
+      const prev = { verdict: done.verdict, reason: done.reason };
+      if (prev.verdict !== verdict || prev.reason !== reason) {
+        setHistory((h) => h.map((entry) =>
+          entry.item.id === done.item.id ? { ...entry, verdict, reason } : entry));
+        setTally((t) => ({
+          ...t, [prev.verdict]: t[prev.verdict] - 1, [verdict]: t[verdict] + 1,
+        }));
+        postCardReview(done.item.id, verdict, reason).catch((err) => {
+          setError(`${done.item.word}: ${err instanceof Error ? err.message : err}`);
+          setHistory((h) => h.map((entry) =>
+            entry.item.id === done.item.id ? { ...entry, ...prev } : entry));
+          setTally((t) => ({
+            ...t, [prev.verdict]: t[prev.verdict] + 1, [verdict]: t[verdict] - 1,
+          }));
+        });
+      }
+      setBack((b) => Math.max(0, b - 1));
+    },
+    [],
+  );
+
   const judge = useCallback(
     (verdict: ReviewVerdict) => {
+      if (backRef.current > 0) {
+        // Reject needs a reason first, browsed or live.
+        if (verdict === "reject") setPending("reject");
+        else rejudge(verdict, null);
+        return;
+      }
       if (!queueRef.current?.length) return;
       // Reject needs a reason before it can be sent; the other two don't.
       if (verdict === "reject") setPending("reject");
       else submit(verdict, null);
     },
-    [submit],
+    [submit, rejudge],
+  );
+
+  // The reason picker resolves against whichever card is on screen: the
+  // browsed history entry, or the live queue head.
+  const resolvePending = useCallback(
+    (verdict: ReviewVerdict, reason: CardReviewReason) => {
+      if (backRef.current > 0) rejudge(verdict, reason);
+      else submit(verdict, reason);
+    },
+    [rejudge, submit],
   );
 
   // Tags the card just judged. Only offered after "don't know" (reject already
@@ -230,7 +285,8 @@ export default function SceneReviewPage() {
   const undo = useCallback(() => {
     const done = historyRef.current[historyRef.current.length - 1];
     if (!done) return;
-    redoStack.current = [...redoStack.current, done];
+    backRef.current = 0;
+    setBack(0);
     setPending(null);
     seen.current.delete(done.item.id);
     setHistory((h) => h.slice(0, -1));
@@ -239,15 +295,14 @@ export default function SceneReviewPage() {
     setQueue((q) => (q ? [done.item, ...q] : [done.item]));
   }, []);
 
-  // → forward: re-judge the card ← stepped back to, with the verdict (and
-  // reason) it had. Only meaningful right after undo — the head must still be
-  // that card, otherwise the trail is stale.
-  const redo = useCallback(() => {
-    const next = redoStack.current[redoStack.current.length - 1];
-    if (!next || queueRef.current?.[0]?.id !== next.item.id) return;
-    redoStack.current = redoStack.current.slice(0, -1);
-    submit(next.verdict, next.reason, true);
-  }, [submit]);
+  const goBack = useCallback(() => {
+    setPending(null);
+    setBack((b) => Math.min(b + 1, historyRef.current.length));
+  }, []);
+  const goForward = useCallback(() => {
+    setPending(null);
+    setBack((b) => Math.max(0, b - 1));
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -259,7 +314,7 @@ export default function SceneReviewPage() {
         const reason = REASON_BY_CODE[event.code];
         if (reason) {
           event.preventDefault();
-          submit(pending, reason);
+          resolvePending(pending, reason);
         } else if (event.code === "Escape") {
           event.preventDefault();
           setPending(null);
@@ -273,9 +328,12 @@ export default function SceneReviewPage() {
       } else if (UNDO_CODES.has(event.code)) {
         event.preventDefault();
         undo();
-      } else if (REDO_CODES.has(event.code)) {
+      } else if (BACK_CODES.has(event.code)) {
         event.preventDefault();
-        redo();
+        goBack();
+      } else if (FORWARD_CODES.has(event.code)) {
+        event.preventDefault();
+        goForward();
       } else if (REASON_BY_CODE[event.code] && event.code.startsWith("Key")) {
         // Letter keys with no verdict pending tag the previous "don't know".
         event.preventDefault();
@@ -284,9 +342,10 @@ export default function SceneReviewPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [judge, undo, redo, submit, tagLast, pending]);
+  }, [judge, undo, goBack, goForward, resolvePending, tagLast, pending]);
 
-  const current = queue?.[0] ?? null;
+  const viewing = back > 0 ? history[history.length - back] ?? null : null;
+  const current = viewing?.item ?? queue?.[0] ?? null;
 
   // Move focus to each new card so screen readers announce it and the panel
   // keeps the keyboard after a click on one of the buttons.
@@ -363,12 +422,20 @@ export default function SceneReviewPage() {
 
       {current && (
         <div
-          className={`scene-card${pending ? " is-pending" : ""}`}
+          className={`scene-card${pending ? " is-pending" : ""}${viewing ? " is-viewing" : ""}`}
           key={current.id}
           ref={cardRef}
           tabIndex={-1}
           aria-label={`Card ${judged + 1} of this session: ${current.word}`}
         >
+          {viewing && (
+            <div className="review-viewing">
+              {back === 1 ? "1 card back" : `${back} cards back`} · you said{" "}
+              <strong>{VERDICT_LABEL[viewing.verdict]}</strong>
+              {viewing.reason ? ` · ${REASON_META[viewing.reason].label}` : ""} —
+              a verdict key changes it, <kbd>→</kbd> steps forward
+            </div>
+          )}
           <div className="scene-media">
             {current.image_url ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -459,7 +526,7 @@ export default function SceneReviewPage() {
                 type="button"
                 className="scene-chip"
                 title={REASON_META[reason].hint}
-                onClick={() => submit(pending, reason)}
+                onClick={() => resolvePending(pending, reason)}
               >
                 <kbd>{index + 1}</kbd>
                 <span>{REASON_META[reason].label}</span>
@@ -506,10 +573,11 @@ export default function SceneReviewPage() {
 
       <div className="review-hints admin-muted">
         <span>
-          <kbd>Z</kbd> <kbd>←</kbd> back puts the card back
+          <kbd>←</kbd> <kbd>→</kbd> browse judged cards — a verdict key
+          re-judges the one shown
         </span>
         <span>
-          <kbd>→</kbd> forward re-applies your verdict
+          <kbd>Z</kbd> undo puts the last card back
         </span>
         <span className="review-hints-alt">
           (1 / 2 / 3 judge, 1–5 pick a reason — physical keys, any layout)
